@@ -35,7 +35,7 @@ The add-on does not use a separate OpenAI/Gemini key. Home Assistant's own confi
 
 In the add-on **Configuration** tab:
 - `api_key`: set a long random secret. Requests without it are rejected.
-- `agent_id`: optional Home Assistant conversation agent ID. Leave blank to use Home Assistant's default agent.
+- `agent_id`: defaults to `conversation.agnes_2_5_pro_alpha_ai_agent`; change it only if you want another Home Assistant conversation agent.
 - `language`: `vi`.
 - `log_level`: `info`.
 
