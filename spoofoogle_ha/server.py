@@ -1,15 +1,21 @@
+import base64
+import binascii
 import hmac
 import logging
 import os
-from aiohttp import web, ClientSession, ClientError
+from urllib.parse import urlsplit
+
+from aiohttp import web, ClientSession, ClientError, WSMsgType
 
 HOST = "0.0.0.0"
 PORT = 8100
 HA_URL = "http://supervisor/core"
+HA_WS_URL = "ws://supervisor/core/api/websocket"
 SUPERVISOR_TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
 API_KEY = os.environ.get("ADDON_API_KEY", "")
 DEFAULT_AGENT_ID = os.environ.get("ADDON_AGENT_ID", "").strip()
 DEFAULT_LANGUAGE = os.environ.get("ADDON_LANGUAGE", "vi").strip() or "vi"
+DEFAULT_PIPELINE_ID = os.environ.get("ADDON_PIPELINE_ID", "").strip()
 LOG_LEVEL = os.environ.get("ADDON_LOG_LEVEL", "info").upper()
 
 logging.basicConfig(level=getattr(logging, LOG_LEVEL, logging.INFO),
@@ -27,6 +33,33 @@ async def api_auth(request, handler):
     return await handler(request)
 
 
+async def _ha_websocket(session):
+    ws = await session.ws_connect(HA_WS_URL, heartbeat=30, timeout=300)
+    greeting = await ws.receive_json(timeout=10)
+    if greeting.get("type") != "auth_required":
+        await ws.close()
+        raise RuntimeError("Unexpected Home Assistant WebSocket greeting")
+    await ws.send_json({"type": "auth", "access_token": SUPERVISOR_TOKEN})
+    auth = await ws.receive_json(timeout=10)
+    if auth.get("type") != "auth_ok":
+        await ws.close()
+        raise RuntimeError("Home Assistant WebSocket authentication failed")
+    return ws
+
+
+async def _pipeline_list(session):
+    ws = await _ha_websocket(session)
+    try:
+        await ws.send_json({"id": 1, "type": "assist_pipeline/pipeline/list"})
+        message = await ws.receive_json(timeout=15)
+        if not message.get("success"):
+            raise RuntimeError(message.get("error", {}).get("message", "Could not list Assist pipelines"))
+        result = message.get("result") or {}
+        return result.get("pipelines", []), result.get("preferred_pipeline")
+    finally:
+        await ws.close()
+
+
 async def health(_request):
     ha_connected = False
     ha_status = None
@@ -34,8 +67,7 @@ async def health(_request):
         headers = {"Authorization": f"Bearer {SUPERVISOR_TOKEN}"}
         try:
             async with ClientSession() as session:
-                async with session.get(f"{HA_URL}/api/", headers=headers,
-                                       timeout=5) as response:
+                async with session.get(f"{HA_URL}/api/", headers=headers, timeout=5) as response:
                     ha_status = response.status
                     ha_connected = response.status == 200
         except (ClientError, TimeoutError):
@@ -43,34 +75,208 @@ async def health(_request):
     return web.json_response({
         "ok": ha_connected and bool(DEFAULT_AGENT_ID),
         "service": "spoofoogle-ha-bridge",
-        "mode": "text-prototype",
+        "mode": "assist-pipeline-bridge",
         "ha_connected": ha_connected,
         "ha_status": ha_status,
         "agent_configured": bool(DEFAULT_AGENT_ID),
         "agent_id": DEFAULT_AGENT_ID or None,
+        "pipeline_id": DEFAULT_PIPELINE_ID or None,
     })
+
+
+async def pipelines(_request):
+    if not SUPERVISOR_TOKEN:
+        return web.json_response({"ok": False, "error": "Supervisor token is unavailable"}, status=503)
+    try:
+        timeout = __import__("aiohttp").ClientTimeout(total=20)
+        async with ClientSession(timeout=timeout) as session:
+            items, preferred = await _pipeline_list(session)
+        return web.json_response({
+            "ok": True,
+            "preferred_pipeline": preferred,
+            "pipelines": items,
+        })
+    except Exception as err:
+        _LOGGER.exception("Could not list Home Assistant Assist pipelines")
+        return web.json_response({"ok": False, "error": "Could not list Assist pipelines",
+                                  "details": str(err)}, status=502)
+
+
+def _extract_speech(intent_data):
+    if not isinstance(intent_data, dict):
+        return ""
+    response = intent_data.get("response", intent_data)
+    if not isinstance(response, dict):
+        return ""
+    speech = response.get("speech", {})
+    if not isinstance(speech, dict):
+        return ""
+    plain = speech.get("plain", {})
+    return plain.get("speech", "") if isinstance(plain, dict) else ""
+
+
+async def _download_tts(session, url):
+    if not isinstance(url, str) or not url:
+        raise RuntimeError("Assist pipeline completed without a TTS audio URL")
+    parsed = urlsplit(url)
+    path = parsed.path if parsed.scheme else url.split("?", 1)[0]
+    if not path.startswith("/api/tts_proxy/"):
+        raise RuntimeError("Home Assistant returned an unexpected TTS URL")
+    headers = {"Authorization": f"Bearer {SUPERVISOR_TOKEN}"}
+    async with session.get(f"{HA_URL}{path}", headers=headers, timeout=60) as response:
+        if response.status != 200:
+            raise RuntimeError(f"Could not download TTS audio (HTTP {response.status})")
+        audio = await response.read()
+        if not audio or len(audio) > 16 * 1024 * 1024:
+            raise RuntimeError("TTS audio is empty or exceeds the 16 MB limit")
+        return audio, response.headers.get("Content-Type", "audio/mpeg").split(";", 1)[0]
+
+
+async def assist(request):
+    if not SUPERVISOR_TOKEN:
+        return web.json_response({"ok": False, "error": "Supervisor token is unavailable"}, status=503)
+    try:
+        payload = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Request body must be valid JSON"}, status=400)
+    if not isinstance(payload, dict):
+        return web.json_response({"ok": False, "error": "JSON body must be an object"}, status=400)
+
+    encoded = payload.get("audio_base64")
+    if not isinstance(encoded, str) or not encoded:
+        return web.json_response({"ok": False, "error": "Missing required field: audio_base64"}, status=400)
+    try:
+        pcm = base64.b64decode(encoded, validate=True)
+    except (binascii.Error, ValueError):
+        return web.json_response({"ok": False, "error": "audio_base64 is not valid Base64"}, status=400)
+
+    sample_rate = payload.get("sample_rate", 16000)
+    if type(sample_rate) is not int or sample_rate not in (16000, 24000, 48000):
+        return web.json_response({"ok": False, "error": "sample_rate must be 16000, 24000, or 48000"}, status=400)
+    if not pcm or len(pcm) % 2:
+        return web.json_response({"ok": False, "error": "Audio must be non-empty 16-bit mono PCM"}, status=400)
+    if len(pcm) > 12 * 1024 * 1024:
+        return web.json_response({"ok": False, "error": "Audio exceeds the 12 MB limit"}, status=413)
+
+    pipeline_id = str(payload.get("pipeline_id") or DEFAULT_PIPELINE_ID).strip()
+    conversation_id = payload.get("conversation_id")
+    device_id = payload.get("device_id")
+    timeout_seconds = payload.get("timeout", 120)
+    if type(timeout_seconds) not in (int, float) or not 10 <= timeout_seconds <= 300:
+        return web.json_response({"ok": False, "error": "timeout must be between 10 and 300 seconds"}, status=400)
+
+    run_id = 2
+    headers = {"Authorization": f"Bearer {SUPERVISOR_TOKEN}"}
+    result_data = {}
+    transcript = ""
+    response_text = ""
+    tts_url = None
+    used_pipeline = pipeline_id or None
+
+    try:
+        timeout = __import__("aiohttp").ClientTimeout(total=timeout_seconds + 30)
+        async with ClientSession(timeout=timeout) as session:
+            ws = await _ha_websocket(session)
+            try:
+                run_message = {
+                    "id": run_id,
+                    "type": "assist_pipeline/run",
+                    "start_stage": "stt",
+                    "end_stage": "tts",
+                    "input": {"sample_rate": sample_rate},
+                    "timeout": timeout_seconds,
+                }
+                if pipeline_id:
+                    run_message["pipeline"] = pipeline_id
+                if isinstance(conversation_id, str) and conversation_id.strip():
+                    run_message["conversation_id"] = conversation_id.strip()
+                if isinstance(device_id, str) and device_id.strip():
+                    run_message["device_id"] = device_id.strip()
+                await ws.send_json(run_message)
+
+                handler_id = None
+                run_accepted = False
+                audio_sent = False
+                while True:
+                    message = await ws.receive_json(timeout=timeout_seconds)
+                    if message.get("type") == "result" and message.get("id") == run_id:
+                        if not message.get("success"):
+                            error = message.get("error") or {}
+                            raise RuntimeError(error.get("message", "Assist pipeline rejected the request"))
+                        run_accepted = True
+                        continue
+
+                    if message.get("type") != "event":
+                        continue
+                    event = message.get("event") or {}
+                    event_type = event.get("type")
+                    data = event.get("data") or {}
+
+                    if event_type == "run-start":
+                        used_pipeline = (event.get("data") or {}).get("pipeline", used_pipeline)
+                        runner = data.get("runner_data") or {}
+                        if runner.get("stt_binary_handler_id") is not None:
+                            handler_id = int(runner["stt_binary_handler_id"])
+                    elif event_type == "stt-start":
+                        runner = data.get("runner_data") or {}
+                        if runner.get("stt_binary_handler_id") is not None:
+                            handler_id = int(runner["stt_binary_handler_id"])
+                    elif event_type == "error":
+                        raise RuntimeError(data.get("message") or data.get("code") or "Assist pipeline error")
+                    elif event_type == "stt-end":
+                        stt = data.get("stt_output") or {}
+                        transcript = str(stt.get("text") or "").strip()
+                    elif event_type == "intent-end":
+                        intent = data.get("intent_output") or {}
+                        response_text = _extract_speech(intent)
+                        result_data = intent
+                    elif event_type == "tts-end":
+                        tts_url = data.get("url") or tts_url
+                    elif event_type == "run-end":
+                        break
+
+                    if handler_id is not None and run_accepted and not audio_sent:
+                        chunk_size = 64 * 1024
+                        for offset in range(0, len(pcm), chunk_size):
+                            await ws.send_bytes(bytes([handler_id]) + pcm[offset:offset + chunk_size])
+                        await ws.send_bytes(bytes([handler_id]))
+                        audio_sent = True
+
+                if not audio_sent:
+                    raise RuntimeError("Assist pipeline did not provide an STT audio handler")
+            finally:
+                await ws.close()
+
+            audio, mime_type = await _download_tts(session, tts_url)
+            return web.json_response({
+                "ok": True,
+                "transcript": transcript,
+                "text": response_text,
+                "conversation_id": result_data.get("conversation_id"),
+                "pipeline_id": used_pipeline,
+                "tts_mime_type": mime_type,
+                "tts_audio_base64": base64.b64encode(audio).decode("ascii"),
+            })
+    except (ClientError, TimeoutError, RuntimeError, ValueError) as err:
+        _LOGGER.exception("Assist pipeline request failed")
+        return web.json_response({"ok": False, "error": str(err)}, status=502)
 
 
 async def ask(request):
     if not SUPERVISOR_TOKEN:
-        return web.json_response({"ok": False, "error": "Supervisor token is unavailable"},
-                                 status=503)
+        return web.json_response({"ok": False, "error": "Supervisor token is unavailable"}, status=503)
     try:
         payload = await request.json()
     except Exception:
-        return web.json_response({"ok": False, "error": "Request body must be valid JSON"},
-                                 status=400)
+        return web.json_response({"ok": False, "error": "Request body must be valid JSON"}, status=400)
     if not isinstance(payload, dict):
-        return web.json_response({"ok": False, "error": "JSON body must be an object"},
-                                 status=400)
+        return web.json_response({"ok": False, "error": "JSON body must be an object"}, status=400)
 
     user_text = str(payload.get("text", "")).strip()
     if not user_text:
-        return web.json_response({"ok": False, "error": "Missing required field: text"},
-                                 status=400)
+        return web.json_response({"ok": False, "error": "Missing required field: text"}, status=400)
     if len(user_text) > 4000:
-        return web.json_response({"ok": False, "error": "Text exceeds 4000 characters"},
-                                 status=413)
+        return web.json_response({"ok": False, "error": "Text exceeds 4000 characters"}, status=413)
 
     language = str(payload.get("language") or DEFAULT_LANGUAGE).strip()
     agent_id = str(payload.get("agent_id") or DEFAULT_AGENT_ID).strip()
@@ -122,8 +328,10 @@ async def ask(request):
 def main():
     if not API_KEY:
         raise RuntimeError("Set the add-on API Key in Configuration before starting.")
-    app = web.Application(client_max_size=64 * 1024, middlewares=[api_auth])
+    app = web.Application(client_max_size=20 * 1024 * 1024, middlewares=[api_auth])
     app.router.add_get("/health", health)
+    app.router.add_get("/api/pipelines", pipelines)
+    app.router.add_post("/api/assist", assist)
     app.router.add_post("/api/ask", ask)
     web.run_app(app, host=HOST, port=PORT)
 
