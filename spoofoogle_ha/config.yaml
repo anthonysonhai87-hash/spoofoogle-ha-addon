@@ -1,0 +1,29 @@
+name: "Spoofoogle HA Bridge (prototype)"
+version: "0.1.0"
+slug: "spoofoogle_ha"
+description: "Prototype HTTP bridge to the Home Assistant conversation API."
+url: "https://github.com/anthonysonhai87-hash/spoofoogle-ha-addon"
+arch:
+  - amd64
+  - aarch64
+  - armv7
+  - armhf
+  - i386
+startup: services
+boot: auto
+init: false
+homeassistant_api: true
+hassio_api: true
+host_network: true
+ports:
+  8099/tcp: 8099
+ports_description:
+  8099/tcp: "Spoofoogle bridge HTTP API"
+options:
+  agent_id: ""
+  language: "vi"
+  log_level: "info"
+schema:
+  agent_id: str?
+  language: str
+  log_level: list(trace|debug|info|warning|error)
