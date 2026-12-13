@@ -213,10 +213,14 @@ async def assist(request):
                     data = event.get("data") or {}
 
                     if event_type == "run-start":
-                        used_pipeline = (event.get("data") or {}).get("pipeline", used_pipeline)
+                        used_pipeline = data.get("pipeline", used_pipeline)
                         runner = data.get("runner_data") or {}
                         if runner.get("stt_binary_handler_id") is not None:
                             handler_id = int(runner["stt_binary_handler_id"])
+                        # Home Assistant includes the initial TTS URL in run-start data.
+                        initial_tts = data.get("tts_output") or {}
+                        if isinstance(initial_tts, dict):
+                            tts_url = initial_tts.get("url") or tts_url
                     elif event_type == "stt-start":
                         runner = data.get("runner_data") or {}
                         if runner.get("stt_binary_handler_id") is not None:
@@ -231,6 +235,11 @@ async def assist(request):
                         response_text = _extract_speech(intent)
                         result_data = intent
                     elif event_type == "tts-end":
+                        # The URL is nested under tts_output in Assist pipeline events.
+                        tts_output = data.get("tts_output") or {}
+                        if isinstance(tts_output, dict):
+                            tts_url = tts_output.get("url") or tts_url
+                        # Keep compatibility with integrations that emit a flat URL.
                         tts_url = data.get("url") or tts_url
                     elif event_type == "run-end":
                         break
