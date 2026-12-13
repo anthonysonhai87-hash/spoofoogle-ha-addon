@@ -4,7 +4,7 @@ import os
 from aiohttp import web, ClientSession, ClientError
 
 HOST = "0.0.0.0"
-PORT = 8099
+PORT = 8100
 HA_URL = "http://supervisor/core"
 SUPERVISOR_TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
 API_KEY = os.environ.get("ADDON_API_KEY", "")
