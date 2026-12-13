@@ -1,5 +1,5 @@
 name: "Spoofoogle HA Bridge (prototype)"
-version: "0.2.3"
+version: "0.2.4"
 slug: "spoofoogle_ha"
 description: "Secure text bridge to the Home Assistant conversation API. Audio transport is not implemented yet."
 url: "https://github.com/anthonysonhai87-hash/spoofoogle-ha-addon"
@@ -13,7 +13,7 @@ homeassistant_api: true
 hassio_api: true
 host_network: true
 ports:
-  8099/tcp: 8099
+  8100/tcp: 8100
 ports_description:
   8099/tcp: "Spoofoogle bridge HTTP API"
 options:
