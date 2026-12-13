@@ -1,74 +1,103 @@
-# Spoofoogle HA Add-on (prototype)
+# Spoofoogle HA Add-on
 
-A small Home Assistant add-on that exposes a **secured text HTTP bridge** to Home Assistant's conversation API.
+A secured bridge between the Spoofoogle speaker transport and the Home Assistant Assist Pipeline.
 
-## Current status: text bridge only
+## Version 0.3.0
 
-This is **not a complete Spoofoogle port** and is not yet a hands-free Google Home Mini integration.
+This release adds an audio-to-audio Assist Pipeline endpoint. The pipeline selected in Home Assistant supplies the STT engine, conversation agent and TTS engine. Configure that pipeline to use:
 
-Implemented in v0.2.6:
-- Home Assistant add-on packaging.
-- `GET /health` health endpoint.
-- `POST /api/ask` text endpoint routed to Home Assistant `/api/conversation/process`.
-- API-key authentication using the `X-API-Key` request header.
-- Optional configured conversation `agent_id`.
-- Conversation ID passthrough for follow-up turns.
-- Vietnamese is the default request language.
+- Speech-to-text: Google Cloud Speech-to-Text (Vietnamese, `vi-VN`).
+- Conversation agent: Agnes, `conversation.agnes_2_5_pro_alpha_ai_agent`.
+- Text-to-speech: Wyoming ZeroTTS, voice Mai Chi.
 
-Not implemented:
-- Google Home Mini Gen 1 discovery, wake-word session interception or microphone audio capture.
-- Spoofoogle's native speaker audio transport and reply protocol.
-- Streaming STT/TTS audio.
-- Direct Wyoming audio transport.
-- Automatic discovery of the Home Assistant conversation agent ID.
+The add-on does not need a separate Google Cloud key when the Google Cloud STT integration is already configured in Home Assistant.
 
-The add-on does not use a separate OpenAI/Gemini key. Home Assistant's own configured conversation agent processes the text request.
+## Important scope
 
-## Add repository to Home Assistant
+This add-on is an Assist Pipeline bridge, not the complete Spoofoogle speaker transport. It accepts PCM audio from a caller and returns the transcript, Agnes response and synthesized audio. It does not itself discover/intercept Google Home Mini Gen 1, capture its microphone stream, or send audio over Spoofoogle's native S3 speaker protocol. The upstream Linux transport still needs an adapter to call this API.
 
-1. Open **Settings → Add-ons → Add-on Store**.
-2. Open the menu (⋮) → **Repositories**.
-3. Add `https://github.com/anthonysonhai87-hash/spoofoogle-ha-addon`.
-4. Refresh the store and install **Spoofoogle HA Bridge (prototype)**.
+## Install / update
 
-## Configure before starting
+Repository: `https://github.com/anthonysonhai87-hash/spoofoogle-ha-addon`
 
-In the add-on **Configuration** tab:
+In Home Assistant, refresh the add-on repository and update to **0.3.0**.
+
+## Configure Home Assistant first
+
+Create or edit an Assist pipeline under **Settings → Voice assistants** (wording may vary by HA version):
+
+1. Select Google Cloud Speech-to-Text as the STT engine and Vietnamese (`vi-VN`).
+2. Select the Agnes conversation agent. Its entity ID must be `conversation.agnes_2_5_pro_alpha_ai_agent`.
+3. Select the Wyoming ZeroTTS TTS engine and the **Mai Chi** voice.
+4. Save the pipeline and make it the preferred pipeline, or set its ID in the add-on's `pipeline_id` option.
+
+The add-on's `/api/pipelines` endpoint lists available pipeline IDs and names. It is protected by `X-API-Key`.
+
+## Add-on configuration
+
 - `api_key`: set a long random secret. Requests without it are rejected.
-- `agent_id`: defaults to `conversation.agnes_2_5_pro_alpha_ai_agent`; change it only if you want another Home Assistant conversation agent.
-- `language`: `vi`.
+- `agent_id`: retained for the legacy text endpoint `/api/ask`. The Assist Pipeline uses the conversation agent configured in the selected HA pipeline.
+- `pipeline_id`: optional Assist pipeline ID. Leave blank to use HA's preferred pipeline.
+- `language`: default language for the legacy text endpoint.
 - `log_level`: `info`.
 
-Save and start the add-on. The API listens on port `8100`. Do not expose this port to the public Internet.
+The API listens on port `8100`. Do not expose this port to the public Internet.
 
-## Test
+## API
 
-Health check (does not require the API key):
+### Health
 
-```bash
-curl http://HOME_ASSISTANT_LAN_IP:8100/health
+```http
+GET /health
 ```
 
-Text request:
+### List Assist pipelines
 
-```bash
-curl -X POST http://HOME_ASSISTANT_LAN_IP:8100/api/ask \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: YOUR_CONFIGURED_SECRET" \
-  -d '{"text":"Bật đèn phòng khách","language":"vi"}'
+```http
+GET /api/pipelines
+X-API-Key: YOUR_SECRET
 ```
 
-Optional request fields:
-- `agent_id`: override the configured agent for this turn.
-- `conversation_id`: continue an existing Home Assistant conversation.
+### Audio Assist request
 
-The configured `agent_id` must be the actual Home Assistant conversation agent ID, not merely its display name. The display label `aneg agent` is not enough to infer that ID.
+`POST /api/assist` accepts **raw mono 16-bit signed little-endian PCM**, Base64 encoded. The sample rate must be 16000, 24000 or 48000 Hz. Audio must not include a WAV header.
 
-## Planned next engineering stages
+Example request body:
 
-1. Confirm the actual HA conversation agent ID and test the text bridge against the user's Assist agent.
-2. Add Assist pipeline audio input/output using supported Home Assistant interfaces.
-3. Integrate the upstream Spoofoogle Gen 1 speaker transport.
-4. Route Vietnamese STT/TTS through the existing Home Assistant Wyoming pipeline and validate a full spoken round trip.
+```json
+{
+  "audio_base64": "BASE64_OF_RAW_PCM_S16LE_MONO",
+  "sample_rate": 16000,
+  "timeout": 120
+}
+```
 
-Spoofoogle upstream has host-level Linux, networking and device-protocol requirements. Simply wrapping its source in an add-on does not make those requirements work inside HAOS. The speaker transport must be ported and tested rather than assumed.
+Optional fields: `pipeline_id`, `conversation_id`, `device_id`.
+
+The response includes:
+- `transcript`: Google Cloud STT result from the selected pipeline.
+- `text`: spoken response returned by the configured conversation agent.
+- `conversation_id`: conversation continuity identifier, when supplied by HA.
+- `tts_mime_type`: audio content type.
+- `tts_audio_base64`: synthesized audio from the pipeline's configured Wyoming TTS.
+
+PowerShell example for testing a prepared raw PCM file:
+
+```powershell
+$bytes = [System.IO.File]::ReadAllBytes("C:\temp\question.pcm")
+$body = @{
+  audio_base64 = [Convert]::ToBase64String($bytes)
+  sample_rate = 16000
+  timeout = 120
+} | ConvertTo-Json -Compress
+$headers = @{ "X-API-Key" = "YOUR_SECRET" }
+Invoke-RestMethod -Uri "http://192.168.1.21:8100/api/assist" -Method POST -Headers $headers -ContentType "application/json" -Body $body
+```
+
+### Legacy text request
+
+`POST /api/ask` remains available for text-only testing.
+
+## Security
+
+Use a long random API key. The API is intended for your private LAN only; do not forward port 8100 to the Internet. Rotate any key that has been pasted into a chat or shared command.
