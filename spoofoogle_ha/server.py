@@ -28,12 +28,26 @@ async def api_auth(request, handler):
 
 
 async def health(_request):
+    ha_connected = False
+    ha_status = None
+    if SUPERVISOR_TOKEN:
+        headers = {"Authorization": f"Bearer {SUPERVISOR_TOKEN}"}
+        try:
+            async with ClientSession() as session:
+                async with session.get(f"{HA_URL}/api/", headers=headers,
+                                       timeout=5) as response:
+                    ha_status = response.status
+                    ha_connected = response.status == 200
+        except (ClientError, TimeoutError):
+            _LOGGER.warning("Health check could not reach Home Assistant API")
     return web.json_response({
-        "ok": True,
+        "ok": ha_connected and bool(DEFAULT_AGENT_ID),
         "service": "spoofoogle-ha-bridge",
         "mode": "text-prototype",
-        "ha_connected": bool(SUPERVISOR_TOKEN),
+        "ha_connected": ha_connected,
+        "ha_status": ha_status,
         "agent_configured": bool(DEFAULT_AGENT_ID),
+        "agent_id": DEFAULT_AGENT_ID or None,
     })
 
 
