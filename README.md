@@ -1,0 +1,2 @@
+# spoofoogle-ha-addon
+Google
