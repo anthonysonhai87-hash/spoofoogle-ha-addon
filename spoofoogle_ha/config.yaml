@@ -1,5 +1,5 @@
 name: "Spoofoogle HA Bridge"
-version: "0.3.0"
+version: "0.3.1"
 slug: "spoofoogle_ha"
 description: "Audio bridge to Home Assistant Assist Pipeline: Google Cloud STT, configured conversation agent, and Wyoming TTS."
 url: "https://github.com/anthonysonhai87-hash/spoofoogle-ha-addon"
