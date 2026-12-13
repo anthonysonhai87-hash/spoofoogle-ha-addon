@@ -6,7 +6,7 @@ A small Home Assistant add-on that exposes a **secured text HTTP bridge** to Hom
 
 This is **not a complete Spoofoogle port** and is not yet a hands-free Google Home Mini integration.
 
-Implemented in v0.2.4:
+Implemented in v0.2.6:
 - Home Assistant add-on packaging.
 - `GET /health` health endpoint.
 - `POST /api/ask` text endpoint routed to Home Assistant `/api/conversation/process`.
@@ -52,7 +52,7 @@ curl http://HOME_ASSISTANT_LAN_IP:8100/health
 Text request:
 
 ```bash
-curl -X POST http://HOME_ASSISTANT_LAN_IP:8099/api/ask \
+curl -X POST http://HOME_ASSISTANT_LAN_IP:8100/api/ask \
   -H "Content-Type: application/json" \
   -H "X-API-Key: YOUR_CONFIGURED_SECRET" \
   -d '{"text":"Bật đèn phòng khách","language":"vi"}'
