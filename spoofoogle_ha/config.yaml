@@ -1,5 +1,5 @@
 name: "Spoofoogle HA Bridge (prototype)"
-version: "0.2.1"
+version: "0.2.2"
 slug: "spoofoogle_ha"
 description: "Secure text bridge to the Home Assistant conversation API. Audio transport is not implemented yet."
 url: "https://github.com/anthonysonhai87-hash/spoofoogle-ha-addon"
