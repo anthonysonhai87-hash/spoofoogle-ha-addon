@@ -15,7 +15,7 @@ host_network: true
 ports:
   8100/tcp: 8100
 ports_description:
-  8099/tcp: "Spoofoogle bridge HTTP API"
+  8100/tcp: "Spoofoogle bridge HTTP API"
 options:
   api_key: ""
   agent_id: ""
