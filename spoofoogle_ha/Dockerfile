@@ -1,7 +1,8 @@
 FROM ghcr.io/home-assistant/base:3.24
 
-# Install Python runtime for the HTTP bridge.
-RUN apk add --no-cache python3 py3-pip
+# aiohttp 3.11.11 has no Python 3.14 musllinux wheel, so provide a compiler
+# toolchain for pip to build its native extension on Alpine.
+RUN apk add --no-cache python3 py3-pip build-base
 
 WORKDIR /app
 COPY requirements.txt .
