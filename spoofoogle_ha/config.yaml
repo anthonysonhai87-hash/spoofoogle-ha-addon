@@ -1,7 +1,7 @@
-name: "Spoofoogle HA Bridge (prototype)"
-version: "0.2.6"
+name: "Spoofoogle HA Bridge"
+version: "0.3.0"
 slug: "spoofoogle_ha"
-description: "Secure text bridge to the Home Assistant conversation API. Audio transport is not implemented yet."
+description: "Audio bridge to Home Assistant Assist Pipeline: Google Cloud STT, configured conversation agent, and Wyoming TTS."
 url: "https://github.com/anthonysonhai87-hash/spoofoogle-ha-addon"
 arch:
   - amd64
@@ -15,14 +15,16 @@ host_network: true
 ports:
   8100/tcp: 8100
 ports_description:
-  8100/tcp: "Spoofoogle bridge HTTP API"
+  8100/tcp: "Spoofoogle Assist bridge HTTP API"
 options:
   api_key: ""
   agent_id: "conversation.agnes_2_5_pro_alpha_ai_agent"
+  pipeline_id: ""
   language: "vi"
   log_level: "info"
 schema:
   api_key: password
   agent_id: str?
+  pipeline_id: str?
   language: str
   log_level: list(trace|debug|info|warning|error)
