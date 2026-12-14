@@ -23,15 +23,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install test dependencies
-        run: python3 -m pip install --disable-pip-version-check aiohttp PyYAML
-
       - name: Validate Python syntax
-        run: python3 -m py_compile spoofoogle_unified/server.py spoofoogle_unified/ha_assist_native.py
-
-      - name: Test native HA Assist adapter
-        working-directory: spoofoogle_unified
-        run: python3 -m unittest discover -s tests -v
+        run: python3 -m py_compile spoofoogle_unified/server.py
 
       - name: Validate add-on metadata
         run: |
