@@ -61,6 +61,10 @@ async def _pipeline_list(session):
         await ws.close()
 
 
+async def voice_page(_request):
+    return web.FileResponse("/app/voice.html")
+
+
 async def health(_request):
     ha_connected = False
     ha_status = None
@@ -506,6 +510,7 @@ def main():
         raise RuntimeError("Set the add-on API Key in Configuration before starting.")
     app = web.Application(client_max_size=20 * 1024 * 1024, middlewares=[api_auth])
     app.router.add_get("/health", health)
+    app.router.add_get("/voice", voice_page)
     app.router.add_get("/api/preflight", preflight)
     app.router.add_get("/api/native/status", native_status)
     app.router.add_get("/api/pipelines", pipelines)
