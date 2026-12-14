@@ -30,6 +30,7 @@ def main():
         "SPOOFOOGLE_SPEAKER_IP": str(options.get("speaker_ip", "")),
         "SPOOFOOGLE_SPEAKER_MAC": str(options.get("speaker_mac", "")),
         "ADDON_CAST_ENTITY_ID": str(options.get("cast_entity_id", "")),
+        "ADDON_TTS_ENTITY_ID": str(options.get("tts_entity_id", "tts.wyoming_vietnamese_2")),
         "ADDON_CAST_MEDIA_BASE_URL": str(options.get("cast_media_base_url", "http://192.168.1.21:8101")),
     })
     signal.signal(signal.SIGTERM, stop_handler)
