@@ -125,12 +125,29 @@ def patch(source):
         "TTS diagnostics")
     return source
 
+def patch_offline_bot(source):
+    old = """    policy = EgressPolicy(lan=network['subnet'],api_host={'codex':'localhost','openai':'api.openai.com','deepseek':'api.deepseek.com'}[ai_backend],extra_api_hosts=('api.openai.com','api.deepseek.com'))
+    policy.install()
+"""
+    new = """    policy = EgressPolicy(lan=network['subnet'],api_host={'codex':'localhost','openai':'api.openai.com','deepseek':'api.deepseek.com'}[ai_backend],extra_api_hosts=('api.openai.com','api.deepseek.com'))
+    if os.environ.get('SPOOFOOGLE_HA_ASSIST', '0') == '1':
+        import ipaddress
+        import socket
+        supervisor_ip = socket.gethostbyname('supervisor')
+        policy.networks = (*policy.networks, ipaddress.ip_network(supervisor_ip + '/32'))
+        policy.local_names.add('supervisor')
+    policy.install()
+"""
+    return replace_once(source, old, new, "allow only the resolved HA Supervisor endpoint")
+
+
 def main():
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: patch_native_engine.py /path/to/app/native_engine.py")
-    path = Path(sys.argv[1])
-    path.write_text(patch(path.read_text(encoding="utf-8")), encoding="utf-8")
-    print("Native engine now routes STT, conversation and TTS through HA Assist.")
+    if len(sys.argv) != 3:
+        raise SystemExit("usage: patch_native_engine.py /path/to/app/native_engine.py /path/to/app/offline_bot.py")
+    engine_path, bot_path = map(Path, sys.argv[1:])
+    engine_path.write_text(patch(engine_path.read_text(encoding="utf-8")), encoding="utf-8")
+    bot_path.write_text(patch_offline_bot(bot_path.read_text(encoding="utf-8")), encoding="utf-8")
+    print("Native engine and HA Supervisor egress adapter patched.")
 
 if __name__ == "__main__":
     main()
