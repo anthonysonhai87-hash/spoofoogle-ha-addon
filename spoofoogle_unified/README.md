@@ -1,18 +1,18 @@
-# Spoofoogle Unified 0.1.0
+# Spoofoogle Unified 0.1.1
 
-This is a **safe integration preview**, not yet the complete native Google Home Mini transport.
+This release adds a **read-only hardware/container preflight** to the isolated HAOS add-on.
 
 Included:
-- The tested Spoofoogle HA Bridge Assist API, exposed on port 8101.
-- Existing HA Assist pipeline and Agnes Agent defaults.
-- Speaker identity settings for the single intended Google Home Mini.
-- Native/Cast output mode setting reserved for the transport integration.
-- Network capabilities requested for later preflight.
+- Existing tested Home Assistant Assist bridge API on port 8101.
+- Agnes conversation agent and configured Assist pipeline defaults.
+- Single-speaker identity pinned to Google Home Mini Gen 1 at `192.168.1.13`.
+- `GET /api/preflight` checks Linux runtime, effective `CAP_NET_ADMIN`/`CAP_NET_RAW`, route, nftables availability, neighbor MAC, Cast TCP ports and the read-only Eureka endpoint.
+- Existing `spoofoogle_ha` 0.3.1 remains untouched.
 
 Safety:
-- `enable_interception` defaults to `false`.
-- This preview does not install nftables rules, alter ARP, redirect traffic, or suppress Google Assistant traffic.
-- Do not enable interception until the original Spoofoogle native transport has been ported and the target device has been verified on the live LAN.
-- Existing `spoofoogle_ha` 0.3.1 remains untouched as rollback.
+- Preflight is read-only. It does not change ARP, routes, nftables, DNS, firewall or speaker settings.
+- No Cast output path is offered.
+- Native microphone interception and native S3 playback are **not yet integrated**. A successful preflight is not proof that the microphone or native audio channel works.
+- No firmware update, factory reset or Internet blocking is performed.
 
-The next integration stage is porting the upstream native gRPC/S3 transport and replacing its local STT/TTS path with this add-on's HA Assist endpoint. Native wake-word and playback cannot be claimed functional in this preview.
+Call `GET http://HA_IP:8101/api/preflight` with the configured `X-API-Key` header. Keep the existing Bridge 0.3.1 installed as rollback. This release is a diagnostic step, not a working replacement for Google Assistant.
