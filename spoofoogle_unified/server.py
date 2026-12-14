@@ -164,6 +164,82 @@ async def media_players(_request):
     except (ClientError, TimeoutError, ValueError) as err:
         return web.json_response({"ok": False, "error": str(err)}, status=502)
 
+
+async def player_control(request):
+    """Run a bounded Home Assistant media_player command for an existing player."""
+    if not SUPERVISOR_TOKEN:
+        return web.json_response({"ok": False, "error": "Supervisor token is unavailable"}, status=503)
+    try:
+        payload = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Request body must be valid JSON"}, status=400)
+    if not isinstance(payload, dict):
+        return web.json_response({"ok": False, "error": "JSON body must be an object"}, status=400)
+
+    entity_id = str(payload.get("entity_id", "")).strip()
+    action = str(payload.get("action", "")).strip().lower()
+    services = {
+        "play": ("media_play", {}),
+        "pause": ("media_pause", {}),
+        "stop": ("media_stop", {}),
+        "next": ("media_next_track", {}),
+        "previous": ("media_previous_track", {}),
+        "volume_up": ("volume_up", {}),
+        "volume_down": ("volume_down", {}),
+        "turn_on": ("turn_on", {}),
+        "turn_off": ("turn_off", {}),
+    }
+    if action == "volume_set":
+        try:
+            volume = float(payload.get("volume"))
+        except (TypeError, ValueError):
+            return web.json_response({"ok": False, "error": "volume_set requires volume from 0 to 1"}, status=400)
+        if not 0.0 <= volume <= 1.0:
+            return web.json_response({"ok": False, "error": "volume must be between 0 and 1"}, status=400)
+        service, data = "volume_set", {"volume_level": volume}
+    elif action in services:
+        service, data = services[action]
+    else:
+        return web.json_response({"ok": False, "error": "Unsupported action",
+                                  "allowed_actions": sorted(list(services) + ["volume_set"])}, status=400)
+
+    if not entity_id.startswith("media_player.") or len(entity_id) > 200:
+        return web.json_response({"ok": False, "error": "A valid media_player entity_id is required"}, status=400)
+    headers = {"Authorization": f"Bearer {SUPERVISOR_TOKEN}", "Content-Type": "application/json"}
+    try:
+        async with ClientSession() as session:
+            async with session.get(f"{HA_URL}/api/states/{entity_id}", headers=headers, timeout=10) as response:
+                if response.status == 404:
+                    return web.json_response({"ok": False, "error": "Media player entity was not found",
+                                              "entity_id": entity_id}, status=404)
+                if response.status != 200:
+                    return web.json_response({"ok": False, "error": "Could not verify media player entity",
+                                              "status": response.status}, status=502)
+                current = await response.json(content_type=None)
+            if current.get("state") in ("unavailable", "unknown"):
+                return web.json_response({"ok": False, "error": "Media player is unavailable",
+                                          "entity_id": entity_id, "state": current.get("state")}, status=409)
+            service_data = {"entity_id": entity_id, **data}
+            async with session.post(f"{HA_URL}/api/services/media_player/{service}",
+                                    headers=headers, json=service_data, timeout=20) as response:
+                body_text = await response.text()
+                if response.status >= 400:
+                    try:
+                        details = __import__("json").loads(body_text) if body_text.strip() else None
+                    except ValueError:
+                        details = body_text[:1000]
+                    return web.json_response({"ok": False, "error": "Home Assistant rejected media player command",
+                                              "status": response.status, "details": details}, status=502)
+        return web.json_response({"ok": True, "entity_id": entity_id, "action": action,
+                                  "service": f"media_player.{service}",
+                                  "volume": data.get("volume_level"),
+                                  "command_accepted": True,
+                                  "playback_confirmed": False})
+    except (ClientError, TimeoutError, ValueError) as err:
+        _LOGGER.exception("Media player control failed")
+        return web.json_response({"ok": False, "error": str(err)}, status=502)
+
+
 async def health(_request):
     ha_connected = False
     ha_status = None
@@ -763,6 +839,7 @@ def main():
     app.router.add_get("/api/native/cert-files", native_cert_files)
     app.router.add_get("/api/pipelines", pipelines)
     app.router.add_get("/api/media_players", media_players)
+    app.router.add_post("/api/player/control", player_control)
     app.router.add_post("/api/device-alias", set_nestmini_alias)
     app.router.add_post("/api/assist", assist)
     app.router.add_post("/api/ask", ask)
