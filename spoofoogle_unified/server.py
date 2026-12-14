@@ -3,6 +3,8 @@ import binascii
 import hmac
 import logging
 import os
+import secrets
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -18,6 +20,9 @@ DEFAULT_AGENT_ID = os.environ.get("ADDON_AGENT_ID", "").strip()
 DEFAULT_LANGUAGE = os.environ.get("ADDON_LANGUAGE", "vi").strip() or "vi"
 DEFAULT_PIPELINE_ID = os.environ.get("ADDON_PIPELINE_ID", "").strip()
 LOG_LEVEL = os.environ.get("ADDON_LOG_LEVEL", "info").upper()
+CAST_ENTITY_ID = os.environ.get("ADDON_CAST_ENTITY_ID", "").strip()
+CAST_MEDIA_BASE_URL = os.environ.get("ADDON_CAST_MEDIA_BASE_URL", "http://192.168.1.21:8101").rstrip("/")
+_AUDIO_CACHE = {}
 
 logging.basicConfig(level=getattr(logging, LOG_LEVEL, logging.INFO),
                     format="%(asctime)s %(levelname)s %(message)s")
@@ -64,6 +69,41 @@ async def _pipeline_list(session):
 async def voice_page(_request):
     return web.FileResponse("/app/voice.html")
 
+
+async def cached_audio(request):
+    """Serve one short-lived TTS response to the configured Cast receiver."""
+    token = request.match_info.get("token", "")
+    item = _AUDIO_CACHE.pop(token, None)
+    if not item or item["expires_at"] < time.time():
+        raise web.HTTPNotFound()
+    return web.Response(body=item["audio"], content_type=item["mime_type"],
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+async def _cast_audio_to_speaker(session, audio, mime_type):
+    if not CAST_ENTITY_ID:
+        return {"requested": True, "played": False, "error": "Set cast_entity_id in add-on Configuration."}
+    if not CAST_MEDIA_BASE_URL.startswith(("http://", "https://")):
+        return {"requested": True, "played": False, "error": "cast_media_base_url must start with http:// or https://"}
+    now = time.time()
+    for key in [key for key, value in _AUDIO_CACHE.items() if value["expires_at"] < now]:
+        _AUDIO_CACHE.pop(key, None)
+    token = secrets.token_urlsafe(24)
+    _AUDIO_CACHE[token] = {"audio": audio, "mime_type": mime_type, "expires_at": now + 180}
+    media_url = f"{CAST_MEDIA_BASE_URL}/api/audio/{token}"
+    content_type = {"audio/mp3": "audio/mpeg", "audio/x-wav": "audio/wav"}.get(mime_type, mime_type)
+    headers = {"Authorization": f"Bearer {SUPERVISOR_TOKEN}", "Content-Type": "application/json"}
+    try:
+        async with session.post(f"{HA_URL}/api/services/media_player/play_media", headers=headers,
+                                json={"entity_id": CAST_ENTITY_ID, "media_content_id": media_url,
+                                      "media_content_type": content_type, "announce": True}, timeout=20) as response:
+            body = await response.json(content_type=None)
+            if response.status >= 400:
+                _AUDIO_CACHE.pop(token, None)
+                return {"requested": True, "played": False, "error": f"HA media_player HTTP {response.status}", "details": body}
+    except (ClientError, TimeoutError) as err:
+        _AUDIO_CACHE.pop(token, None)
+        return {"requested": True, "played": False, "error": str(err)}
+    return {"requested": True, "played": True, "entity_id": CAST_ENTITY_ID, "media_url_expires_in": 180}
 
 async def health(_request):
     ha_connected = False
@@ -262,6 +302,9 @@ async def assist(request):
                 await ws.close()
 
             audio, mime_type = await _download_tts(session, tts_url)
+            speaker_playback = {"requested": False, "played": False}
+            if payload.get("play_on_speaker") is True:
+                speaker_playback = await _cast_audio_to_speaker(session, audio, mime_type)
             return web.json_response({
                 "ok": True,
                 "transcript": transcript,
@@ -270,6 +313,7 @@ async def assist(request):
                 "pipeline_id": used_pipeline,
                 "tts_mime_type": mime_type,
                 "tts_audio_base64": base64.b64encode(audio).decode("ascii"),
+                "speaker_playback": speaker_playback,
             })
     except (ClientError, TimeoutError, RuntimeError, ValueError) as err:
         _LOGGER.exception("Assist pipeline request failed")
@@ -511,6 +555,7 @@ def main():
     app = web.Application(client_max_size=20 * 1024 * 1024, middlewares=[api_auth])
     app.router.add_get("/health", health)
     app.router.add_get("/voice", voice_page)
+    app.router.add_get("/api/audio/{token}", cached_audio)
     app.router.add_get("/api/preflight", preflight)
     app.router.add_get("/api/native/status", native_status)
     app.router.add_get("/api/pipelines", pipelines)
