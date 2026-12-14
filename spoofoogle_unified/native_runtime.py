@@ -1,6 +1,6 @@
 """Single-speaker native runtime supervisor for the HA add-on."""
 from __future__ import annotations
-import json, os, signal, socket, subprocess, sys, threading, time, traceback
+import json, os, signal, socket, ssl, subprocess, sys, threading, time, traceback
 from pathlib import Path
 
 DATA_ROOT = Path("/data/spoofoogle")
@@ -17,6 +17,41 @@ def status(state, **details):
 
 def stop_handler(_sig, _frame):
     STOP.set()
+
+def prepare_certificates(options):
+    """Copy the private TLS bundle from the read-only HA share mount."""
+    share_root = Path("/share").resolve()
+    configured = Path(str(options.get("certificate_dir", "/share/spoofoogle/certs")))
+    if not configured.is_absolute():
+        raise RuntimeError("certificate_dir must be an absolute path under /share")
+    try:
+        source = configured.resolve(strict=True)
+    except OSError as err:
+        raise RuntimeError("TLS certificate folder is missing; expected /share/spoofoogle/certs") from err
+    if not source.is_relative_to(share_root) or source == share_root:
+        raise RuntimeError("certificate_dir must point to a subfolder inside /share")
+    names = ("leaf_chain_new3.pem", "leaf_googleapis.key.pem")
+    for name in names:
+        candidate = source / name
+        if candidate.is_symlink() or not candidate.is_file():
+            raise RuntimeError(f"TLS bundle is incomplete: missing regular file {source / name}")
+        if candidate.stat().st_size == 0:
+            raise RuntimeError(f"TLS bundle file is empty: {source / name}")
+    destination = APP_ROOT / "assets" / "certs"
+    destination.mkdir(parents=True, exist_ok=True)
+    chain_path = destination / names[0]
+    key_path = destination / names[1]
+    for source_path, target_path, mode in ((source / names[0], chain_path, 0o644), (source / names[1], key_path, 0o600)):
+        temporary = target_path.with_suffix(target_path.suffix + ".tmp")
+        temporary.write_bytes(source_path.read_bytes())
+        temporary.chmod(mode)
+        temporary.replace(target_path)
+    try:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(str(chain_path), str(key_path))
+    except (OSError, ssl.SSLError) as err:
+        raise RuntimeError("TLS certificate and private key could not be loaded or do not match") from err
+    return {"certificate": str(chain_path), "private_key": "present", "validated": True}
 
 def check_listener_port():
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -90,6 +125,8 @@ def run_native(options):
         raise RuntimeError("Supervisor token or Assist pipeline is missing")
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, stop_handler)
+    certs = prepare_certificates(options)
+    status("certificates_ready", network_changed=False, tls_bundle_validated=True)
     check_listener_port()
     network = prepare_network(options)
     status("preflight_passed", network_changed=False, speaker_ip=network["mini_ip"],

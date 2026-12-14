@@ -10,7 +10,7 @@ This repository contains two separate add-ons. Keep the existing Bridge installe
 - Does not capture the Google Home Mini microphone or play through native S3.
 - Keep this installed as the fallback while testing Unified.
 
-### Spoofoogle Unified 0.2.0
+### Spoofoogle Unified 0.2.1
 - New experimental candidate for Google Home Mini Gen 1 native voice transport.
 - Packages upstream Spoofoogle at pinned commit `c0cb7cd9e4dd30c0d603f5bd70b8e6f1a0d364e1`.
 - Routes captured audio through the configured Home Assistant Assist pipeline and sends the returned audio through the upstream native S3 path to the same speaker.
@@ -50,3 +50,8 @@ Native interception requires host TCP port 443 and Linux network capabilities. T
 ## Legacy Bridge API
 
 Bridge 0.3.1 listens on port 8100. Unified's management API listens on port 8101. Both use an API key in the `X-API-Key` header. Do not expose either port directly to the public Internet.
+
+
+### Native TLS files for Unified
+
+Native interception requires the existing matching TLS certificate chain and private key from the original Spoofoogle installation. They are not included in the repository. Place `leaf_chain_new3.pem` and `leaf_googleapis.key.pem` under `/share/spoofoogle/certs/`. Unified mounts the share read-only and validates the pair before changing speaker traffic. Never upload the private key to GitHub.

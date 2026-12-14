@@ -1,5 +1,5 @@
 name: "Spoofoogle Unified"
-version: "0.2.0"
+version: "0.2.1"
 slug: "spoofoogle_unified"
 description: "Home Assistant Assist with opt-in native Google Home Mini voice transport."
 url: "https://github.com/anthonysonhai87-hash/spoofoogle-ha-addon"
@@ -11,6 +11,9 @@ init: false
 homeassistant_api: true
 hassio_api: true
 host_network: true
+map:
+  - type: share
+    read_only: true
 privileged:
   - NET_ADMIN
   - NET_RAW
@@ -27,6 +30,7 @@ options:
   speaker_mac: "BC:DF:58:07:D9:A4"
   enable_native_interception: false
   confirm_native_interception: false
+  certificate_dir: "/share/spoofoogle/certs"
   log_level: "info"
 schema:
   api_key: password
@@ -37,4 +41,5 @@ schema:
   speaker_mac: str
   enable_native_interception: bool
   confirm_native_interception: bool
+  certificate_dir: str
   log_level: list(trace|debug|info|warning|error)

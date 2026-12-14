@@ -1,4 +1,4 @@
-# Spoofoogle Unified 0.2.0
+# Spoofoogle Unified 0.2.1
 
 A single Home Assistant add-on that packages the pinned Spoofoogle native voice transport and routes captured speech through the existing Home Assistant Assist pipeline.
 
@@ -30,3 +30,12 @@ Port 443 on the HAOS host must be free. If it is occupied, native mode refuses t
 ## Validation boundary
 
 The image packages the pinned upstream runtime, the HA Assist STT/conversation/TTS adapter, and a supervised native listener/network-forwarder lifecycle. CI checks the adapter, patch anchors and image build. A successful image build or read-only preflight does not prove that this physical speaker completes wake-word capture and native S3 playback. The hardware release gate remains a real voice turn and a follow-up turn on the target Mini. Do not treat this experimental build as a verified production replacement until those tests pass.
+
+
+## Native TLS certificate bundle (required for interception)
+
+The pinned upstream listener requires an owner-provisioned certificate chain and matching private key. These files are intentionally not committed to GitHub or embedded in the Docker image.
+
+Create this folder in the Home Assistant shared folder: `/share/spoofoogle/certs/`.
+
+Place `leaf_chain_new3.pem` and `leaf_googleapis.key.pem` there. The add-on mounts `/share` read-only, copies the files into its private data directory at startup, restricts private-key permissions, and validates that the certificate and key load together before any network interception begins. `certificate_dir` must point to a folder inside `/share`. Never paste or commit the private key into GitHub or a chat. Use the matching certificate and key from the existing Spoofoogle installation; do not generate a random replacement.
