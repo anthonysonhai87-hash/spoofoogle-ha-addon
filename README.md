@@ -1,103 +1,52 @@
-# Spoofoogle HA Add-on
+# Spoofoogle Home Assistant Add-ons
 
-A secured bridge between the Spoofoogle speaker transport and the Home Assistant Assist Pipeline.
+This repository contains two separate add-ons. Keep the existing Bridge installed when trying Unified so you have a rollback path.
 
-## Version 0.3.0
+## Add-ons
 
-This release adds an audio-to-audio Assist Pipeline endpoint. The pipeline selected in Home Assistant supplies the STT engine, conversation agent and TTS engine. Configure that pipeline to use:
+### Spoofoogle HA Bridge 0.3.1
+- Existing Assist audio bridge on port 8100.
+- Accepts PCM audio from a caller and returns transcript, response text and HA TTS audio.
+- Does not capture the Google Home Mini microphone or play through native S3.
+- Keep this installed as the fallback while testing Unified.
 
-- Speech-to-text: Google Cloud Speech-to-Text (Vietnamese, `vi-VN`).
+### Spoofoogle Unified 0.2.0
+- New experimental candidate for Google Home Mini Gen 1 native voice transport.
+- Packages upstream Spoofoogle at pinned commit `c0cb7cd9e4dd30c0d603f5bd70b8e6f1a0d364e1`.
+- Routes captured audio through the configured Home Assistant Assist pipeline and sends the returned audio through the upstream native S3 path to the same speaker.
+- No Cast playback fallback in the native voice path.
+- Management API on port 8101.
+- Native interception is OFF by default and requires two separate options to be enabled.
+
+**Hardware validation is still required.** CI verifies Python code, the upstream integration patch and the Docker image build. It cannot verify wake-word capture, native microphone transport or audible S3 playback on your physical Mini. Do not treat Unified as a verified Google Assistant replacement until a real voice turn, follow-up turn and network recovery test pass.
+
+## Install
+
+Add this repository in Home Assistant under **Settings → Add-ons → Add-on Store → Repositories**:
+
+`https://github.com/anthonysonhai87-hash/spoofoogle-ha-addon`
+
+After refreshing the repository, the two add-ons appear separately. Install **Spoofoogle Unified** only when its version is available on the repository's default branch. Do not uninstall Bridge 0.3.1 during the trial.
+
+## Home Assistant Assist pipeline
+
+Configure the selected Assist pipeline with:
+- STT: existing Google Cloud Speech-to-Text, Vietnamese (`vi-VN`).
 - Conversation agent: Agnes, `conversation.agnes_2_5_pro_alpha_ai_agent`.
-- Text-to-speech: Wyoming ZeroTTS, voice Mai Chi.
+- TTS: existing Wyoming engine `tts.wyoming_vietnamese_2`, voice **Mai Chi**.
 
-The add-on does not need a separate Google Cloud key when the Google Cloud STT integration is already configured in Home Assistant.
+Unified's configured pipeline ID is `01krjw3070dz7fhn1dcabwyg85`. The pipeline itself must contain the above STT, conversation and TTS selections.
 
-## Important scope
+## Unified first-start settings
 
-This add-on is an Assist Pipeline bridge, not the complete Spoofoogle speaker transport. It accepts PCM audio from a caller and returns the transcript, Agnes response and synthesized audio. It does not itself discover/intercept Google Home Mini Gen 1, capture its microphone stream, or send audio over Spoofoogle's native S3 speaker protocol. The upstream Linux transport still needs an adapter to call this API.
+- Set a strong `api_key`.
+- Speaker IP: `192.168.1.13`.
+- Speaker MAC: `BC:DF:58:07:D9:A4`.
+- Leave `enable_native_interception` and `confirm_native_interception` both **false** on first start.
+- Use the authenticated `GET /api/preflight` and `GET /api/native/status` endpoints before considering native mode.
 
-## Install / update
+Native interception requires host TCP port 443 and Linux network capabilities. The upstream forwarder redirects the configured speaker's IPv4 HTTP/HTTPS traffic and blocks its forwarded IPv4 WAN traffic while active; it does not isolate IPv6. This may affect Google Home cloud features. Keep the existing Bridge as rollback and do not enable interception until the read-only preflight is clean and the test plan is understood.
 
-Repository: `https://github.com/anthonysonhai87-hash/spoofoogle-ha-addon`
+## Legacy Bridge API
 
-In Home Assistant, refresh the add-on repository and update to **0.3.0**.
-
-## Configure Home Assistant first
-
-Create or edit an Assist pipeline under **Settings → Voice assistants** (wording may vary by HA version):
-
-1. Select Google Cloud Speech-to-Text as the STT engine and Vietnamese (`vi-VN`).
-2. Select the Agnes conversation agent. Its entity ID must be `conversation.agnes_2_5_pro_alpha_ai_agent`.
-3. Select the Wyoming ZeroTTS TTS engine and the **Mai Chi** voice.
-4. Save the pipeline and make it the preferred pipeline, or set its ID in the add-on's `pipeline_id` option.
-
-The add-on's `/api/pipelines` endpoint lists available pipeline IDs and names. It is protected by `X-API-Key`.
-
-## Add-on configuration
-
-- `api_key`: set a long random secret. Requests without it are rejected.
-- `agent_id`: retained for the legacy text endpoint `/api/ask`. The Assist Pipeline uses the conversation agent configured in the selected HA pipeline.
-- `pipeline_id`: optional Assist pipeline ID. Leave blank to use HA's preferred pipeline.
-- `language`: default language for the legacy text endpoint.
-- `log_level`: `info`.
-
-The API listens on port `8100`. Do not expose this port to the public Internet.
-
-## API
-
-### Health
-
-```http
-GET /health
-```
-
-### List Assist pipelines
-
-```http
-GET /api/pipelines
-X-API-Key: YOUR_SECRET
-```
-
-### Audio Assist request
-
-`POST /api/assist` accepts **raw mono 16-bit signed little-endian PCM**, Base64 encoded. The sample rate must be 16000, 24000 or 48000 Hz. Audio must not include a WAV header.
-
-Example request body:
-
-```json
-{
-  "audio_base64": "BASE64_OF_RAW_PCM_S16LE_MONO",
-  "sample_rate": 16000,
-  "timeout": 120
-}
-```
-
-Optional fields: `pipeline_id`, `conversation_id`, `device_id`.
-
-The response includes:
-- `transcript`: Google Cloud STT result from the selected pipeline.
-- `text`: spoken response returned by the configured conversation agent.
-- `conversation_id`: conversation continuity identifier, when supplied by HA.
-- `tts_mime_type`: audio content type.
-- `tts_audio_base64`: synthesized audio from the pipeline's configured Wyoming TTS.
-
-PowerShell example for testing a prepared raw PCM file:
-
-```powershell
-$bytes = [System.IO.File]::ReadAllBytes("C:\temp\question.pcm")
-$body = @{
-  audio_base64 = [Convert]::ToBase64String($bytes)
-  sample_rate = 16000
-  timeout = 120
-} | ConvertTo-Json -Compress
-$headers = @{ "X-API-Key" = "YOUR_SECRET" }
-Invoke-RestMethod -Uri "http://192.168.1.21:8100/api/assist" -Method POST -Headers $headers -ContentType "application/json" -Body $body
-```
-
-### Legacy text request
-
-`POST /api/ask` remains available for text-only testing.
-
-## Security
-
-Use a long random API key. The API is intended for your private LAN only; do not forward port 8100 to the Internet. Rotate any key that has been pasted into a chat or shared command.
+Bridge 0.3.1 listens on port 8100. Unified's management API listens on port 8101. Both use an API key in the `X-API-Key` header. Do not expose either port directly to the public Internet.
