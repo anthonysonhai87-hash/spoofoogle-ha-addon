@@ -17,6 +17,7 @@ HA_WS_URL = "ws://supervisor/core/api/websocket"
 SUPERVISOR_TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
 API_KEY = os.environ.get("ADDON_API_KEY", "")
 DEFAULT_AGENT_ID = os.environ.get("ADDON_AGENT_ID", "").strip()
+DEFAULT_TTS_ENTITY_ID = os.environ.get("ADDON_TTS_ENTITY_ID", "tts.wyoming_vietnamese_2").strip()
 DEFAULT_LANGUAGE = os.environ.get("ADDON_LANGUAGE", "vi").strip() or "vi"
 DEFAULT_PIPELINE_ID = os.environ.get("ADDON_PIPELINE_ID", "").strip()
 LOG_LEVEL = os.environ.get("ADDON_LOG_LEVEL", "info").upper()
@@ -404,6 +405,75 @@ async def ask(request):
 
 
 
+async def speak(request):
+    """Send an Agnes text turn to a selected Cast player using Home Assistant TTS."""
+    if not SUPERVISOR_TOKEN:
+        return web.json_response({"ok": False, "error": "Supervisor token is unavailable"}, status=503)
+    try:
+        payload = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Request body must be valid JSON"}, status=400)
+    if not isinstance(payload, dict):
+        return web.json_response({"ok": False, "error": "JSON body must be an object"}, status=400)
+
+    user_text = str(payload.get("text", "")).strip()
+    if not user_text:
+        return web.json_response({"ok": False, "error": "Missing required field: text"}, status=400)
+    if len(user_text) > 4000:
+        return web.json_response({"ok": False, "error": "Text exceeds 4000 characters"}, status=413)
+
+    player = str(payload.get("cast_entity_id") or CAST_ENTITY_ID).strip()
+    tts_entity = str(payload.get("tts_entity_id") or DEFAULT_TTS_ENTITY_ID).strip()
+    if not player.startswith("media_player.") or not tts_entity.startswith("tts."):
+        return web.json_response({"ok": False, "error": "A valid media_player entity and tts entity are required"}, status=400)
+
+    language = str(payload.get("language") or DEFAULT_LANGUAGE).strip()
+    agent_id = str(payload.get("agent_id") or DEFAULT_AGENT_ID).strip()
+    conversation_id = payload.get("conversation_id")
+    conversation_input = {"text": user_text, "language": language}
+    if agent_id:
+        conversation_input["agent_id"] = agent_id
+    if isinstance(conversation_id, str) and conversation_id.strip():
+        conversation_input["conversation_id"] = conversation_id.strip()
+
+    headers = {"Authorization": f"Bearer {SUPERVISOR_TOKEN}", "Content-Type": "application/json"}
+    try:
+        async with ClientSession() as session:
+            async with session.post(f"{HA_URL}/api/conversation/process", json=conversation_input,
+                                    headers=headers, timeout=90) as response:
+                body = await response.json(content_type=None)
+                if response.status >= 400:
+                    return web.json_response({"ok": False, "error": "Agnes conversation request failed",
+                                              "status": response.status, "details": body}, status=502)
+
+            result = body.get("response", {}) if isinstance(body, dict) else {}
+            speech = result.get("speech", {}) if isinstance(result, dict) else {}
+            plain = speech.get("plain", {}) if isinstance(speech, dict) else {}
+            reply = str(plain.get("speech", "") if isinstance(plain, dict) else "").strip()
+            if not reply:
+                return web.json_response({"ok": False, "error": "Agnes returned no speech text",
+                                          "conversation": body}, status=502)
+
+            async with session.post(f"{HA_URL}/api/services/tts/speak", headers=headers,
+                                    json={"entity_id": tts_entity,
+                                          "media_player_entity_id": player,
+                                          "message": reply},
+                                    timeout=90) as response:
+                service_result = await response.json(content_type=None)
+                if response.status >= 400:
+                    return web.json_response({"ok": False, "error": "Home Assistant TTS service failed",
+                                              "status": response.status, "details": service_result}, status=502)
+
+        return web.json_response({"ok": True, "agent_id": agent_id or None,
+                                  "cast_entity_id": player, "tts_entity_id": tts_entity,
+                                  "input_text": user_text, "response_text": reply,
+                                  "conversation_id": body.get("conversation_id") if isinstance(body, dict) else None,
+                                  "tts_service_called": True})
+    except (ClientError, TimeoutError, ValueError) as err:
+        _LOGGER.exception("Agnes-to-Cast speech request failed")
+        return web.json_response({"ok": False, "error": str(err)}, status=502)
+
+
 async def preflight(_request):
     """Read-only hardware and container preflight. Never changes routes, ARP or firewall."""
     import json
@@ -596,6 +666,7 @@ def main():
     app.router.add_get("/api/media_players", media_players)
     app.router.add_post("/api/assist", assist)
     app.router.add_post("/api/ask", ask)
+    app.router.add_post("/api/speak", speak)
     web.run_app(app, host=HOST, port=PORT)
 
 
