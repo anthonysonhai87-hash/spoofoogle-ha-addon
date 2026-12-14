@@ -66,6 +66,12 @@ def prepare_network(options):
     sys.path.insert(0, str(APP_ROOT))
     from network_environment import detect, normalize, verify_peer, verify_router
     network = detect()
+    print(
+        "Native network detected: "
+        f"interface={network.get('interface')} local_ip={network.get('local_ip')} "
+        f"subnet={network.get('subnet')} router_ip={network.get('router_ip')}",
+        flush=True,
+    )
     network["mini_ip"] = str(options["speaker_ip"]).strip()
     network["mini_mac"] = str(options["speaker_mac"]).strip().lower()
     network = normalize(network, require_legacy=True)
