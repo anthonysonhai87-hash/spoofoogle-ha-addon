@@ -27,7 +27,7 @@ jobs:
         run: python3 -m pip install --disable-pip-version-check aiohttp PyYAML
 
       - name: Validate Python syntax
-        run: python3 -m py_compile spoofoogle_unified/server.py spoofoogle_unified/ha_assist_native.py spoofoogle_unified/patch_native_engine.py spoofoogle_unified/entrypoint.py spoofoogle_unified/native_runtime.py spoofoogle_unified/tls_diagnostics.py
+        run: python3 -m py_compile spoofoogle_unified/server.py spoofoogle_unified/ha_assist_native.py spoofoogle_unified/patch_native_engine.py spoofoogle_unified/entrypoint.py spoofoogle_unified/native_runtime.py spoofoogle_unified/tls_diagnostics.py spoofoogle_unified/patch_network_environment.py
 
       - name: Test native HA Assist adapter
         working-directory: spoofoogle_unified
@@ -39,6 +39,14 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/bskrobek/spoofoogle/c0cb7cd9e4dd30c0d603f5bd70b8e6f1a0d364e1/app/offline_bot.py" -o /tmp/offline_bot.py
           python3 spoofoogle_unified/patch_native_engine.py /tmp/native_engine.py /tmp/offline_bot.py
           python3 -m py_compile /tmp/native_engine.py /tmp/offline_bot.py
+
+      - name: Test pinned upstream network environment patch
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/bskrobek/spoofoogle/c0cb7cd9e4dd30c0d603f5bd70b8e6f1a0d364e1/app/network_environment.py" -o /tmp/network_environment.py
+          python3 spoofoogle_unified/patch_network_environment.py /tmp/network_environment.py
+          python3 -m py_compile /tmp/network_environment.py
+          grep -q "retry=3" /tmp/network_environment.py
+          grep -q "ip', '-j', 'neigh'" /tmp/network_environment.py
 
       - name: Validate add-on metadata
         run: |
