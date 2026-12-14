@@ -483,7 +483,7 @@ def _append_device_context(user_text, players):
     for item in players:
         lines.append(f'- {item["name"]} | entity_id={item["entity_id"]} | state={item["state"]}')
     lines.append("Câu hỏi của người dùng: " + user_text)
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 async def speak(request):
