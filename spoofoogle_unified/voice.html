@@ -16,10 +16,42 @@ button:disabled{opacity:.45;cursor:not-allowed}#status{padding:12px;background:#
 <label style="display:flex;gap:10px;align-items:center"><input id="cast" type="checkbox" style="width:auto"> Phát câu trả lời trên Google Home Mini (Cast)</label><button id="loadPlayers" type="button">Tải danh sách loa Home Assistant</button><select id="castTarget" style="width:100%;padding:12px;border-radius:10px;background:#0d1725;color:white;border:1px solid #52657e"><option value="">Chọn loa Cast (hoặc dùng cấu hình add-on)</option></select><div><button id="start">Bắt đầu nói</button><button id="stop" disabled>Dừng và gửi</button></div>
 <div id="status" role="status">Sẵn sàng. Cần cấp quyền micro cho trình duyệt.</div>
 <p class="small">Trang cần HTTPS hoặc localhost để truy cập microphone. Dùng Cloudflare Tunnel HTTPS nếu mở từ iPhone. API key chỉ giữ trong bộ nhớ trang, không lưu lại.</p>
+
+<section style="margin-top:22px;padding-top:18px;border-top:1px solid #34465e">
+<h2 style="font-size:1.1rem;margin:0 0 8px">Trò chuyện trực tiếp với Agnes</h2>
+<p class="small">Gõ câu hỏi, Agnes sẽ trả lời tại đây và có thể đọc câu trả lời qua Google Nest Mini.</p>
+<textarea id="chatInput" rows="3" placeholder="Ví dụ: Agnes, tăng âm lượng Google Nest Mini lên 40%..." style="width:100%;box-sizing:border-box;padding:13px;border-radius:10px;border:1px solid #52657e;background:#0d1725;color:white;font:inherit;resize:vertical"></textarea>
+<label for="chatTarget">Loa phát câu trả lời</label>
+<select id="chatTarget" style="width:100%;padding:12px;border-radius:10px;background:#0d1725;color:white;border:1px solid #52657e">
+<option value="media_player.nestmini0920">Google Nest Mini</option>
+<option value="media_player.phong_khach_phicomm_r1_7d17">Phicomm R1 phòng khách</option>
+</select>
+<div><button id="sendChat" type="button">Gửi cho Agnes</button><button id="clearChat" type="button">Xóa nội dung</button></div>
+<div id="chatReply" role="log" aria-live="polite" style="white-space:pre-wrap;padding:12px;background:#0d1725;border-radius:10px;margin-top:12px;min-height:44px">Cuộc trò chuyện sẽ hiện ở đây.</div>
+</section>
 <audio id="player" controls style="width:100%;margin-top:12px"></audio>
 </main><script>
 const $=id=>document.getElementById(id);let stream=null,ctx=null,source=null,processor=null,silent=null,chunks=[],busy=false,inputSampleRate=16000;
 function status(s){$('status').textContent=s}
+let chatConversationId=null;
+$('sendChat').onclick=async()=>{
+ const text=$('chatInput').value.trim();
+ if(!text){$('chatReply').textContent='Nhập câu hỏi trước.';return}
+ if(!$('key').value.trim()){$('chatReply').textContent='Nhập Unified API key trước.';return}
+ const btn=$('sendChat');btn.disabled=true;$('chatReply').textContent='Agnes đang suy nghĩ…';
+ try{
+  const body={text,language:'vi',agent_id:'conversation.agnes_2_5_pro_alpha_ai_agent',conversation_id:chatConversationId||undefined,tts_entity_id:'tts.wyoming_vietnamese_2',cast_entity_id:$('chatTarget').value};
+  const r=await fetch('/api/speak',{method:'POST',headers:{'Content-Type':'application/json','X-API-Key':$('key').value.trim()},body:JSON.stringify(body)});
+  const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||'HTTP '+r.status);
+  chatConversationId=d.conversation_id||chatConversationId;
+  $('chatReply').textContent='Bạn: '+text+'\n\nAgnes: '+(d.response_text||'(không có câu trả lời)')+'\n\nLoa: '+(d.tts_service_called?'đã gửi yêu cầu phát':'chưa gửi được yêu cầu phát');
+  $('chatInput').value='';
+ }catch(e){$('chatReply').textContent='Lỗi: '+e.message}
+ finally{btn.disabled=false}
+};
+$('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('sendChat').click()}});
+$('clearChat').onclick=()=>{$('chatReply').textContent='Đã xóa nội dung hiển thị.';chatConversationId=null};
+
 $('loadPlayers').onclick=async()=>{if(!$('key').value.trim()){status('Nhập API key trước.');return}try{status('Đang tải danh sách thiết bị phát…');const r=await fetch('/api/media_players',{headers:{'X-API-Key':$('key').value.trim()}});const d=await r.json();if(!r.ok||!d.ok)throw new Error(d.error||'HTTP '+r.status);const select=$('castTarget');select.innerHTML='<option value="">Chọn loa Cast (hoặc dùng cấu hình add-on)</option>';for(const p of d.media_players){const o=document.createElement('option');o.value=p.entity_id;o.textContent=p.name+' ('+p.entity_id+') · '+p.state;select.appendChild(o)}status('Đã tìm thấy '+d.media_players.length+' thiết bị media_player.')}catch(e){status('Không tải được danh sách loa: '+e.message)}};
 function downsample(input,from,to){if(to===from)return input;const ratio=from/to,n=Math.floor(input.length/ratio),out=new Float32Array(n);for(let i=0;i<n;i++){const a=Math.floor(i*ratio),b=Math.min(Math.floor((i+1)*ratio),input.length);let sum=0;for(let j=a;j<b;j++)sum+=input[j];out[i]=sum/Math.max(1,b-a)}return out}
 function pcmBase64(samples){const bytes=new Uint8Array(samples.length*2),view=new DataView(bytes.buffer);for(let i=0;i<samples.length;i++){const x=Math.max(-1,Math.min(1,samples[i]));view.setInt16(i*2,x<0?x*32768:x*32767,true)}let binary='';const step=0x8000;for(let i=0;i<bytes.length;i+=step)binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+step,bytes.length)));return btoa(binary)}
