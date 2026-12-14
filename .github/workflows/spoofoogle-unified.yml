@@ -36,8 +36,9 @@ jobs:
       - name: Test pinned upstream engine integration patch
         run: |
           curl -fsSL "https://raw.githubusercontent.com/bskrobek/spoofoogle/c0cb7cd9e4dd30c0d603f5bd70b8e6f1a0d364e1/app/native_engine.py" -o /tmp/native_engine.py
-          python3 spoofoogle_unified/patch_native_engine.py /tmp/native_engine.py
-          python3 -m py_compile /tmp/native_engine.py
+          curl -fsSL "https://raw.githubusercontent.com/bskrobek/spoofoogle/c0cb7cd9e4dd30c0d603f5bd70b8e6f1a0d364e1/app/offline_bot.py" -o /tmp/offline_bot.py
+          python3 spoofoogle_unified/patch_native_engine.py /tmp/native_engine.py /tmp/offline_bot.py
+          python3 -m py_compile /tmp/native_engine.py /tmp/offline_bot.py
 
       - name: Validate add-on metadata
         run: |
