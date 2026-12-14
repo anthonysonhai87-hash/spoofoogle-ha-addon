@@ -123,6 +123,10 @@ def patch(source):
         "                    report['tts_voice']=getattr(getattr(self,'speech_worker',None),'voice_id',None)\n",
         "                    report['tts_voice']='Home Assistant Assist pipeline' if ha_result else getattr(getattr(self,'speech_worker',None),'voice_id',None)\n",
         "TTS diagnostics")
+    source = replace_once(source,
+        "                    schedule_stop_comparison(self,ROOT,pcm,speech,question,segments,stream,sequence)\\n",
+        "                    if not self.ha_assist_mode:\\n                        schedule_stop_comparison(self,ROOT,pcm,speech,question,segments,stream,sequence)\\n",
+        "disable Whisper-only stop comparison in HA mode")
     return source
 
 def patch_offline_bot(source):
