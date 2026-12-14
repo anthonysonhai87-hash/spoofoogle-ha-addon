@@ -1,8 +1,8 @@
-# Spoofoogle Unified 0.2.1
+# Spoofoogle Unified 0.2.1 · Hybrid voice client
 
 A single Home Assistant add-on that packages the pinned Spoofoogle native voice transport and routes captured speech through the existing Home Assistant Assist pipeline.
 
-## Voice path
+## Hybrid voice client (first delivery)\n\nOpen `https://<your-ha-host>/voice` through an HTTPS reverse proxy or Cloudflare Tunnel. Enter the add-on API key, allow microphone access, speak, then press **Dừng và gửi**. The browser sends mono PCM16 audio to `/api/assist`; Home Assistant runs the configured Assist pipeline and returns transcript, Agnes response and TTS audio. The response is played by the browser device. The API key is held only in page memory and is not stored in local storage. Microphone access requires a secure browser context (HTTPS or localhost).\n\nThis is the safe hybrid milestone: it validates the complete microphone → HA Assist → Agnes → Wyoming TTS round trip without Cast or native network interception. It does **not** yet send audio to the Google Mini speaker.\n\n## Native voice path
 
 1. Google Home Mini Gen 1 keeps its original firmware and local wake-word behavior.
 2. The pinned Spoofoogle native S3 listener receives the speaker voice request.
@@ -39,3 +39,4 @@ The pinned upstream listener requires an owner-provisioned certificate chain and
 Create this folder in the Home Assistant shared folder: `/share/spoofoogle/certs/`.
 
 Place `leaf_chain_new3.pem` and `leaf_googleapis.key.pem` there. The add-on mounts `/share` read-only, copies the files into its private data directory at startup, restricts private-key permissions, and validates that the certificate and key load together before any network interception begins. `certificate_dir` must point to a folder inside `/share`. Never paste or commit the private key into GitHub or a chat. Use the matching certificate and key from the existing Spoofoogle installation; do not generate a random replacement.
+\n\n## Hybrid operation\n\nFor the hybrid client, keep `enable_native_interception: false` and `confirm_native_interception: false`. The API and `/voice` client run independently of native TLS certificates. Do not create placeholder certificate files. Native mode remains experimental and separate from the hybrid path.\n
