@@ -46,7 +46,7 @@ jobs:
           python3 spoofoogle_unified/patch_network_environment.py /tmp/network_environment.py
           python3 -m py_compile /tmp/network_environment.py
           grep -q "retry=3" /tmp/network_environment.py
-          grep -q "ip', '-j', 'neigh'" /tmp/network_environment.py
+          grep -q "ip','-j','neigh'" /tmp/network_environment.py
 
       - name: Validate add-on metadata
         run: |
