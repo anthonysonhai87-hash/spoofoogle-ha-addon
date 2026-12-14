@@ -96,6 +96,10 @@ def patch(source):
 """
     source = replace_once(source, old_stt, new_stt, "native STT dispatch")
     source = replace_once(source,
+        "                        def retry_transcription():\\n                            nonlocal question,ending,native_probe\\n",
+        "                        def retry_transcription():\\n                            nonlocal question,ending,native_probe\\n                            if self.ha_assist_mode:\\n                                return None\\n",
+        "disable local Whisper retry in HA mode")
+    source = replace_once(source,
         "                    recognized_text = ' '.join(segment.text for segment in segments).strip()\n",
         "                    recognized_text = ha_result['transcript'] if ha_result else ' '.join(segment.text for segment in segments).strip()\n",
         "recognized transcript")
