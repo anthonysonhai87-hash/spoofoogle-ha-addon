@@ -569,6 +569,12 @@ async def native_status(_request):
     except (OSError, ValueError):
         return web.json_response({"ok": False, "error": "Native status file is unreadable"}, status=500)
 
+async def native_diagnostics(_request):
+    """Return bounded, read-only TLS evidence; never starts the native runtime."""
+    from tls_diagnostics import build_diagnostics
+    return web.json_response(build_diagnostics())
+
+
 def main():
     if not API_KEY:
         raise RuntimeError("Set the add-on API Key in Configuration before starting.")
@@ -578,6 +584,7 @@ def main():
     app.router.add_get("/api/audio/{token}", cached_audio)
     app.router.add_get("/api/preflight", preflight)
     app.router.add_get("/api/native/status", native_status)
+    app.router.add_get("/api/native/diagnostics", native_diagnostics)
     app.router.add_get("/api/pipelines", pipelines)
     app.router.add_get("/api/media_players", media_players)
     app.router.add_post("/api/assist", assist)
