@@ -3,6 +3,7 @@ import binascii
 import hmac
 import logging
 import os
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from aiohttp import web, ClientSession, ClientError, WSMsgType
@@ -407,6 +408,16 @@ async def preflight(_request):
     nft = command(["nft", "--version"])
     result["checks"]["nftables_available"] = bool(nft and nft.returncode == 0)
 
+    host_listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        host_listener.bind(("0.0.0.0", 443))
+        result["checks"]["host_tcp_443_available"] = True
+    except OSError:
+        result["checks"]["host_tcp_443_available"] = False
+        result["warnings"].append("Host TCP port 443 is already in use")
+    finally:
+        host_listener.close()
+
     neighbor = command(["ip", "-j", "neigh", "show", "to", target_ip])
     actual_mac = None
     if neighbor and neighbor.returncode == 0:
@@ -460,6 +471,7 @@ async def preflight(_request):
         and result["checks"].get("cap_net_raw") is True
         and result["checks"].get("route_to_speaker") is True
         and result["checks"].get("nftables_available") is True
+        and result["checks"].get("host_tcp_443_available") is True
         and eureka.get("reachable") is True
         and eureka.get("reported_mac") == target_mac
     )
@@ -479,12 +491,23 @@ async def preflight(_request):
 
 
 
+async def native_status(_request):
+    path = Path("/data/spoofoogle/native_status.json")
+    if not path.is_file():
+        return web.json_response({"ok": True, "state": "not_started", "network_changed": False})
+    try:
+        value = __import__("json").loads(path.read_text(encoding="utf-8"))
+        return web.json_response({"ok": value.get("state") in ("active", "disabled", "stopped"), "native": value})
+    except (OSError, ValueError):
+        return web.json_response({"ok": False, "error": "Native status file is unreadable"}, status=500)
+
 def main():
     if not API_KEY:
         raise RuntimeError("Set the add-on API Key in Configuration before starting.")
     app = web.Application(client_max_size=20 * 1024 * 1024, middlewares=[api_auth])
     app.router.add_get("/health", health)
     app.router.add_get("/api/preflight", preflight)
+    app.router.add_get("/api/native/status", native_status)
     app.router.add_get("/api/pipelines", pipelines)
     app.router.add_post("/api/assist", assist)
     app.router.add_post("/api/ask", ask)
