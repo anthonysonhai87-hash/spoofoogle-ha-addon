@@ -79,8 +79,9 @@ async def cached_audio(request):
     return web.Response(body=item["audio"], content_type=item["mime_type"],
                         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
-async def _cast_audio_to_speaker(session, audio, mime_type):
-    if not CAST_ENTITY_ID:
+async def _cast_audio_to_speaker(session, audio, mime_type, entity_id):
+    target_entity = str(entity_id or CAST_ENTITY_ID).strip()
+    if not target_entity:
         return {"requested": True, "command_sent": False, "error": "Set cast_entity_id in add-on Configuration."}
     if not CAST_MEDIA_BASE_URL.startswith(("http://", "https://")):
         return {"requested": True, "played": False, "error": "cast_media_base_url must start with http:// or https://"}
@@ -94,7 +95,7 @@ async def _cast_audio_to_speaker(session, audio, mime_type):
     headers = {"Authorization": f"Bearer {SUPERVISOR_TOKEN}", "Content-Type": "application/json"}
     try:
         async with session.post(f"{HA_URL}/api/services/media_player/play_media", headers=headers,
-                                json={"entity_id": CAST_ENTITY_ID, "media_content_id": media_url,
+                                json={"entity_id": target_entity, "media_content_id": media_url,
                                       "media_content_type": "music", "announce": True}, timeout=20) as response:
             body = await response.json(content_type=None)
             if response.status >= 400:
@@ -103,7 +104,27 @@ async def _cast_audio_to_speaker(session, audio, mime_type):
     except (ClientError, TimeoutError) as err:
         _AUDIO_CACHE.pop(token, None)
         return {"requested": True, "played": False, "error": str(err)}
-    return {"requested": True, "command_sent": True, "entity_id": CAST_ENTITY_ID, "media_url_expires_in": 180}
+    return {"requested": True, "command_sent": True, "entity_id": target_entity, "media_url_expires_in": 180}
+
+async def media_players(_request):
+    if not SUPERVISOR_TOKEN:
+        return web.json_response({"ok": False, "error": "Supervisor token is unavailable"}, status=503)
+    headers = {"Authorization": f"Bearer {SUPERVISOR_TOKEN}"}
+    try:
+        async with ClientSession() as session:
+            async with session.get(f"{HA_URL}/api/states", headers=headers, timeout=15) as response:
+                if response.status != 200:
+                    return web.json_response({"ok": False, "error": "Could not read Home Assistant states"}, status=502)
+                states = await response.json(content_type=None)
+        players = [{"entity_id": item.get("entity_id"),
+                    "name": (item.get("attributes") or {}).get("friendly_name") or item.get("entity_id"),
+                    "state": item.get("state")}
+                   for item in states if isinstance(item, dict)
+                   and str(item.get("entity_id", "")).startswith("media_player.")
+                   and item.get("state") not in ("unavailable", "unknown")]
+        return web.json_response({"ok": True, "media_players": players})
+    except (ClientError, TimeoutError, ValueError) as err:
+        return web.json_response({"ok": False, "error": str(err)}, status=502)
 
 async def health(_request):
     ha_connected = False
@@ -304,7 +325,7 @@ async def assist(request):
             audio, mime_type = await _download_tts(session, tts_url)
             speaker_playback = {"requested": False, "played": False}
             if payload.get("play_on_speaker") is True:
-                speaker_playback = await _cast_audio_to_speaker(session, audio, mime_type)
+                speaker_playback = await _cast_audio_to_speaker(session, audio, mime_type, payload.get("cast_entity_id"))
             return web.json_response({
                 "ok": True,
                 "transcript": transcript,
@@ -559,6 +580,7 @@ def main():
     app.router.add_get("/api/preflight", preflight)
     app.router.add_get("/api/native/status", native_status)
     app.router.add_get("/api/pipelines", pipelines)
+    app.router.add_get("/api/media_players", media_players)
     app.router.add_post("/api/assist", assist)
     app.router.add_post("/api/ask", ask)
     web.run_app(app, host=HOST, port=PORT)
