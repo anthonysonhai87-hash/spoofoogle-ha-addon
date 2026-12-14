@@ -1,5 +1,5 @@
 name: "Spoofoogle Unified"
-version: "0.2.5"
+version: "0.2.6"
 slug: "spoofoogle_unified"
 description: "Home Assistant Assist with opt-in native Google Home Mini voice transport."
 url: "https://github.com/anthonysonhai87-hash/spoofoogle-ha-addon"
