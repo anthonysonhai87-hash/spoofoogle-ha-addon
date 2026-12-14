@@ -459,16 +459,28 @@ async def speak(request):
                                           "media_player_entity_id": player,
                                           "message": reply},
                                     timeout=90) as response:
-                service_result = await response.json(content_type=None)
+                # Home Assistant service endpoints may return an empty body or a
+                # non-JSON response. Do not turn a successful service call into a
+                # 502 merely because response.json() cannot decode that body.
+                service_text = await response.text()
                 if response.status >= 400:
+                    try:
+                        service_details = __import__("json").loads(service_text) if service_text.strip() else None
+                    except ValueError:
+                        service_details = service_text[:2000]
                     return web.json_response({"ok": False, "error": "Home Assistant TTS service failed",
-                                              "status": response.status, "details": service_result}, status=502)
+                                              "status": response.status, "details": service_details}, status=502)
+                service_status = response.status
+                service_response_present = bool(service_text.strip())
 
         return web.json_response({"ok": True, "agent_id": agent_id or None,
                                   "cast_entity_id": player, "tts_entity_id": tts_entity,
                                   "input_text": user_text, "response_text": reply,
                                   "conversation_id": body.get("conversation_id") if isinstance(body, dict) else None,
-                                  "tts_service_called": True})
+                                  "tts_service_called": True,
+                                  "tts_service_status": service_status,
+                                  "tts_service_response_present": service_response_present,
+                                  "playback_confirmed": False})
     except (ClientError, TimeoutError, ValueError) as err:
         _LOGGER.exception("Agnes-to-Cast speech request failed")
         return web.json_response({"ok": False, "error": str(err)}, status=502)
