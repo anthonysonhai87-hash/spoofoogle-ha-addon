@@ -29,6 +29,7 @@ options:
   speaker_ip: "192.168.1.13"
   speaker_mac: "BC:DF:58:07:D9:A4"
   cast_entity_id: ""
+  tts_entity_id: "tts.wyoming_vietnamese_2"
   cast_media_base_url: "http://192.168.1.21:8101"
   enable_native_interception: false
   confirm_native_interception: false
@@ -42,6 +43,7 @@ schema:
   speaker_ip: str
   speaker_mac: str
   cast_entity_id: str
+  tts_entity_id: str
   cast_media_base_url: str
   enable_native_interception: bool
   confirm_native_interception: bool
