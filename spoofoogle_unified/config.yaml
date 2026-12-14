@@ -1,0 +1,40 @@
+name: "Spoofoogle Unified"
+version: "0.2.0"
+slug: "spoofoogle_unified"
+description: "Home Assistant Assist with opt-in native Google Home Mini voice transport."
+url: "https://github.com/anthonysonhai87-hash/spoofoogle-ha-addon"
+arch:
+  - amd64
+startup: services
+boot: auto
+init: false
+homeassistant_api: true
+hassio_api: true
+host_network: true
+privileged:
+  - NET_ADMIN
+  - NET_RAW
+ports:
+  8101/tcp: 8101
+ports_description:
+  8101/tcp: "Spoofoogle Unified management API"
+options:
+  api_key: ""
+  agent_id: "conversation.agnes_2_5_pro_alpha_ai_agent"
+  pipeline_id: "01krjw3070dz7fhn1dcabwyg85"
+  language: "vi"
+  speaker_ip: "192.168.1.13"
+  speaker_mac: "BC:DF:58:07:D9:A4"
+  enable_native_interception: false
+  confirm_native_interception: false
+  log_level: "info"
+schema:
+  api_key: password
+  agent_id: str
+  pipeline_id: str
+  language: str
+  speaker_ip: str
+  speaker_mac: str
+  enable_native_interception: bool
+  confirm_native_interception: bool
+  log_level: list(trace|debug|info|warning|error)
