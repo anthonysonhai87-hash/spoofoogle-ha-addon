@@ -95,11 +95,14 @@ def patch(source):
                     check_cancelled()
 """
     source = replace_once(source, old_stt, new_stt, "native STT dispatch")
-    nl = chr(10)
-    source = replace_once(source,
-        "                        def retry_transcription():" + nl + "                            nonlocal question,ending,native_probe" + nl,
-        "                        def retry_transcription():" + nl + "                            nonlocal question,ending,native_probe" + nl + "                            if self.ha_assist_mode:" + nl + "                                return None" + nl,
-        "disable local Whisper retry in HA mode")
+    retry_anchor = "nonlocal question,ending,native_probe"
+    if source.count(retry_anchor) != 1:
+        raise SystemExit(f"Cannot patch HA retry callback: expected one anchor, found {source.count(retry_anchor)}")
+    retry_index = source.index(retry_anchor) + len(retry_anchor)
+    line_end = source.index(chr(10), retry_index)
+    indent = source[source.rfind(chr(10), 0, retry_index) + 1:source.rfind(retry_anchor, 0, retry_index)]
+    source = source[:line_end + 1] + indent + "if self.ha_assist_mode:" + chr(10) + indent + "    return None" + chr(10) + source[line_end + 1:]
+
     source = replace_once(source,
         "                    recognized_text = ' '.join(segment.text for segment in segments).strip()\n",
         "                    recognized_text = ha_result['transcript'] if ha_result else ' '.join(segment.text for segment in segments).strip()\n",
