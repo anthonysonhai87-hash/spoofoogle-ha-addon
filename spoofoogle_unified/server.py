@@ -26,7 +26,7 @@ _LOGGER = logging.getLogger("spoofoogle_ha")
 
 @web.middleware
 async def api_auth(request, handler):
-    if request.path == "/health":
+    if request.path in ("/health", "/voice"):
         return await handler(request)
     supplied = request.headers.get("X-API-Key", "")
     if not API_KEY or not hmac.compare_digest(supplied, API_KEY):
@@ -59,6 +59,10 @@ async def _pipeline_list(session):
         return result.get("pipelines", []), result.get("preferred_pipeline")
     finally:
         await ws.close()
+
+
+async def voice_page(_request):
+    return web.FileResponse("/app/voice.html")
 
 
 async def health(_request):
@@ -506,6 +510,7 @@ def main():
         raise RuntimeError("Set the add-on API Key in Configuration before starting.")
     app = web.Application(client_max_size=20 * 1024 * 1024, middlewares=[api_auth])
     app.router.add_get("/health", health)
+    app.router.add_get("/voice", voice_page)
     app.router.add_get("/api/preflight", preflight)
     app.router.add_get("/api/native/status", native_status)
     app.router.add_get("/api/pipelines", pipelines)

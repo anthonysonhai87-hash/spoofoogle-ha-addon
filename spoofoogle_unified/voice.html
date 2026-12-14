@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spoofoogle Hybrid Voice</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui}body{margin:0;background:#101827;color:#edf2f7;display:grid;min-height:100vh;place-items:center}
+main{width:min(92vw,520px);background:#1b293b;border:1px solid #34465e;border-radius:22px;padding:24px;box-sizing:border-box}
+h1{font-size:1.35rem;margin:0 0 8px}p{color:#b9c7d8;line-height:1.5}
+label{display:block;margin:16px 0 6px;color:#cbd5e1}input{width:100%;box-sizing:border-box;padding:13px;border-radius:10px;border:1px solid #52657e;background:#0d1725;color:white}
+button{border:0;border-radius:12px;padding:14px 18px;font-weight:700;cursor:pointer;background:#d6a84f;color:#17202b;margin:8px 8px 0 0}
+button:disabled{opacity:.45;cursor:not-allowed}#status{padding:12px;background:#0d1725;border-radius:10px;margin-top:16px;min-height:24px}
+.small{font-size:.85rem;color:#91a4ba}
+</style></head><body><main>
+<h1>Spoofoogle Hybrid Voice</h1>
+<p>Microphone → Home Assistant Assist → Agnes → Wyoming TTS. Audio response plays on this browser device. No Google Cast is used.</p>
+<label for="key">Unified API key</label><input id="key" type="password" autocomplete="off" placeholder="Nhập API key của add-on">
+<div><button id="start">Bắt đầu nói</button><button id="stop" disabled>Dừng và gửi</button></div>
+<div id="status" role="status">Sẵn sàng. Cần cấp quyền micro cho trình duyệt.</div>
+<p class="small">Trang cần HTTPS hoặc localhost để truy cập microphone. Dùng Cloudflare Tunnel HTTPS nếu mở từ iPhone. API key chỉ giữ trong bộ nhớ trang, không lưu lại.</p>
+<audio id="player" controls style="width:100%;margin-top:12px"></audio>
+</main><script>
+const $=id=>document.getElementById(id);let stream=null,ctx=null,source=null,processor=null,silent=null,chunks=[],busy=false,inputSampleRate=16000;
+function status(s){$('status').textContent=s}
+function downsample(input,from,to){if(to===from)return input;const ratio=from/to,n=Math.floor(input.length/ratio),out=new Float32Array(n);for(let i=0;i<n;i++){const a=Math.floor(i*ratio),b=Math.min(Math.floor((i+1)*ratio),input.length);let sum=0;for(let j=a;j<b;j++)sum+=input[j];out[i]=sum/Math.max(1,b-a)}return out}
+function pcmBase64(samples){const bytes=new Uint8Array(samples.length*2),view=new DataView(bytes.buffer);for(let i=0;i<samples.length;i++){const x=Math.max(-1,Math.min(1,samples[i]));view.setInt16(i*2,x<0?x*32768:x*32767,true)}let binary='';const step=0x8000;for(let i=0;i<bytes.length;i+=step)binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+step,bytes.length)));return btoa(binary)}
+$('start').onclick=async()=>{if(busy)return;if(!$('key').value.trim()){status('Nhập API key trước.');return}try{stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});ctx=new AudioContext();source=ctx.createMediaStreamSource(stream);processor=ctx.createScriptProcessor(4096,1,1);inputSampleRate=ctx.sampleRate;chunks=[];processor.onaudioprocess=e=>chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));source.connect(processor);silent=ctx.createGain();silent.gain.value=0;processor.connect(silent);silent.connect(ctx.destination);busy=true;$('start').disabled=true;$('stop').disabled=false;status('Đang nghe. Nói xong bấm Dừng và gửi.')}catch(e){status('Không mở được microphone: '+e.message)}};
+$('stop').onclick=async()=>{if(!busy)return;busy=false;$('stop').disabled=true;try{processor.disconnect();silent.disconnect();source.disconnect();stream.getTracks().forEach(t=>t.stop());await ctx.close();const total=chunks.reduce((n,a)=>n+a.length,0),merged=new Float32Array(total);let at=0;for(const a of chunks){merged.set(a,at);at+=a.length}chunks=[];const pcm=downsample(merged,inputSampleRate,16000);if(pcm.length<1600)throw new Error('Âm thanh quá ngắn, hãy nói ít nhất khoảng 0,1 giây.');status('Đang gửi âm thanh tới Home Assistant Assist…');const response=await fetch('/api/assist',{method:'POST',headers:{'Content-Type':'application/json','X-API-Key':$('key').value.trim()},body:JSON.stringify({audio_base64:pcmBase64(pcm),sample_rate:16000,timeout:120})});const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||'HTTP '+response.status);status('Nghe được: '+(data.transcript||'(không có bản chép lời)')+'\nAgnes: '+(data.text||'(không có nội dung trả lời)'));const raw=atob(data.tts_audio_base64),arr=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)arr[i]=raw.charCodeAt(i);const blob=new Blob([arr],{type:data.tts_mime_type||'audio/mpeg'});$('player').src=URL.createObjectURL(blob);await $('player').play()}catch(e){status('Lỗi: '+e.message)}finally{$('start').disabled=false;$('stop').disabled=true}};
+</script></body></html>
