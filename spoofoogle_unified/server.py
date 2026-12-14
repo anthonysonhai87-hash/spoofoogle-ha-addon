@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from aiohttp import web, ClientSession, ClientError, WSMsgType
 
 HOST = "0.0.0.0"
-PORT = 8100
+PORT = 8101
 HA_URL = "http://supervisor/core"
 HA_WS_URL = "ws://supervisor/core/api/websocket"
 SUPERVISOR_TOKEN = os.environ.get("SUPERVISOR_TOKEN", "")
@@ -74,8 +74,8 @@ async def health(_request):
             _LOGGER.warning("Health check could not reach Home Assistant API")
     return web.json_response({
         "ok": ha_connected and bool(DEFAULT_AGENT_ID),
-        "service": "spoofoogle-ha-bridge",
-        "mode": "assist-pipeline-bridge",
+        "service": "spoofoogle-unified",
+        "mode": "ha-assist-bridge-preview",
         "ha_connected": ha_connected,
         "ha_status": ha_status,
         "agent_configured": bool(DEFAULT_AGENT_ID),
