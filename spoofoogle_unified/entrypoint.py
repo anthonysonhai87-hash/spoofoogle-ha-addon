@@ -34,9 +34,17 @@ def main():
     signal.signal(signal.SIGINT, stop_handler)
     server = subprocess.Popen([sys.executable, "/app/server.py"], env=env)
     CHILDREN.append(server)
-    if options.get("enable_native_interception", False):
+    native_enabled = bool(options.get("enable_native_interception", False))
+    native_confirmed = bool(options.get("confirm_native_interception", False))
+    print(
+        f"Native interception gate: enabled={native_enabled}, confirmed={native_confirmed}",
+        flush=True,
+    )
+    if native_enabled and native_confirmed:
         native = subprocess.Popen([sys.executable, "/app/native_runtime.py"], env=env)
         CHILDREN.append(native)
+    else:
+        print("Native interception is OFF; Hybrid Assist API only.", flush=True)
     try:
         while not STOP:
             if server.poll() is not None:

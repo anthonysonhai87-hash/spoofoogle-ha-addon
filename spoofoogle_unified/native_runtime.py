@@ -115,12 +115,21 @@ def cleanup():
 
 def run_native(options):
     status("starting", network_changed=False)
-    if not options.get("enable_native_interception", False):
-        status("disabled", network_changed=False)
+    native_enabled = bool(options.get("enable_native_interception", False))
+    native_confirmed = bool(options.get("confirm_native_interception", False))
+    if not (native_enabled and native_confirmed):
+        status(
+            "disabled",
+            network_changed=False,
+            enable_native_interception=native_enabled,
+            confirm_native_interception=native_confirmed,
+            message="Both native switches must be enabled; Hybrid Assist remains available.",
+        )
+        print(
+            "Native interception is disabled because both confirmation switches are not ON.",
+            flush=True,
+        )
         return
-    if not options.get("confirm_native_interception", False):
-        status("blocked", network_changed=False, error="Separate interception confirmation is required.")
-        raise RuntimeError("Native interception requires confirm_native_interception=true")
     if not os.environ.get("SUPERVISOR_TOKEN") or not options.get("pipeline_id"):
         raise RuntimeError("Supervisor token or Assist pipeline is missing")
     for sig in (signal.SIGTERM, signal.SIGINT):
