@@ -51,29 +51,35 @@ def prepare_network(options):
 
 def stop_process(process, sig=signal.SIGTERM, timeout=20):
     if process is None or process.poll() is not None:
-        return
+        return True
     process.send_signal(sig)
     try:
         process.wait(timeout=timeout)
+        return True
     except subprocess.TimeoutExpired:
         process.kill()
         process.wait(timeout=5)
+        return False
 
 def cleanup():
     # Stop forwarder first; its finally block restores the real router ARP.
-    stop_process(CHILDREN.get("network"), signal.SIGTERM, 25)
+    network_clean = stop_process(CHILDREN.get("network"), signal.SIGTERM, 25)
+    nft_clean = True
     try:
         sys.path.insert(0, str(APP_ROOT))
         import linux_network
         linux_network.remove_rules()
     except Exception:
+        nft_clean = False
         print("Scoped nftables cleanup failed", file=sys.stderr)
         traceback.print_exc()
     # SIGINT lets offline_bot execute its listener/engine finally block.
     stop_process(CHILDREN.get("listener"), signal.SIGINT, 12)
     (APP_ROOT / "offline_ready.json").unlink(missing_ok=True)
+    return network_clean and nft_clean
 
 def run_native(options):
+    status("starting", network_changed=False)
     if not options.get("enable_native_interception", False):
         status("disabled", network_changed=False)
         return
@@ -127,15 +133,23 @@ def run_native(options):
                 raise RuntimeError(f"Network forwarder exited with code {network_proc.returncode}")
     finally:
         status("stopping", network_changed=True, speaker_ip=network["mini_ip"])
-        cleanup()
-        status("stopped", network_changed=False, speaker_ip=network["mini_ip"])
+        clean = cleanup()
+        status("stopped" if clean else "recovery_required",
+               network_changed=not clean, speaker_ip=network["mini_ip"],
+               error=None if clean else "Forwarder did not exit cleanly or scoped nftables cleanup failed.")
 
 def main():
     options = json.loads(Path("/data/options.json").read_text(encoding="utf-8"))
     try:
         run_native(options)
     except Exception as err:
-        status("error", network_changed=False, error_type=type(err).__name__, error=str(err))
+        try:
+            previous = json.loads(STATUS_PATH.read_text(encoding="utf-8"))
+            network_changed = bool(previous.get("network_changed", False))
+        except (OSError, ValueError):
+            network_changed = False
+        status("recovery_required" if network_changed else "error",
+               network_changed=network_changed, error_type=type(err).__name__, error=str(err))
         raise
 
 if __name__ == "__main__":
