@@ -73,7 +73,7 @@ async def voice_page(_request):
 async def cached_audio(request):
     """Serve one short-lived TTS response to the configured Cast receiver."""
     token = request.match_info.get("token", "")
-    item = _AUDIO_CACHE.pop(token, None)
+    item = _AUDIO_CACHE.get(token)
     if not item or item["expires_at"] < time.time():
         raise web.HTTPNotFound()
     return web.Response(body=item["audio"], content_type=item["mime_type"],
@@ -81,7 +81,7 @@ async def cached_audio(request):
 
 async def _cast_audio_to_speaker(session, audio, mime_type):
     if not CAST_ENTITY_ID:
-        return {"requested": True, "played": False, "error": "Set cast_entity_id in add-on Configuration."}
+        return {"requested": True, "command_sent": False, "error": "Set cast_entity_id in add-on Configuration."}
     if not CAST_MEDIA_BASE_URL.startswith(("http://", "https://")):
         return {"requested": True, "played": False, "error": "cast_media_base_url must start with http:// or https://"}
     now = time.time()
@@ -95,7 +95,7 @@ async def _cast_audio_to_speaker(session, audio, mime_type):
     try:
         async with session.post(f"{HA_URL}/api/services/media_player/play_media", headers=headers,
                                 json={"entity_id": CAST_ENTITY_ID, "media_content_id": media_url,
-                                      "media_content_type": content_type, "announce": True}, timeout=20) as response:
+                                      "media_content_type": "music", "announce": True}, timeout=20) as response:
             body = await response.json(content_type=None)
             if response.status >= 400:
                 _AUDIO_CACHE.pop(token, None)
@@ -103,7 +103,7 @@ async def _cast_audio_to_speaker(session, audio, mime_type):
     except (ClientError, TimeoutError) as err:
         _AUDIO_CACHE.pop(token, None)
         return {"requested": True, "played": False, "error": str(err)}
-    return {"requested": True, "played": True, "entity_id": CAST_ENTITY_ID, "media_url_expires_in": 180}
+    return {"requested": True, "command_sent": True, "entity_id": CAST_ENTITY_ID, "media_url_expires_in": 180}
 
 async def health(_request):
     ha_connected = False
