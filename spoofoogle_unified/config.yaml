@@ -1,7 +1,7 @@
 name: "Spoofoogle Unified"
 version: "0.1.0"
 slug: "spoofoogle_unified"
-description: "Spoofoogle native-speaker integration scaffold with Home Assistant Assist bridge. Network interception remains disabled until hardware preflight is verified."
+description: "Spoofoogle HA Assist bridge and read-only Google Home Mini native transport preflight."
 url: "https://github.com/anthonysonhai87-hash/spoofoogle-ha-addon"
 arch:
   - amd64
@@ -25,8 +25,6 @@ options:
   language: "vi"
   speaker_ip: "192.168.1.13"
   speaker_mac: "BC:DF:58:07:D9:A4"
-  output_mode: "native"
-  enable_interception: false
   log_level: "info"
 schema:
   api_key: password
@@ -35,6 +33,4 @@ schema:
   language: str
   speaker_ip: str
   speaker_mac: str
-  output_mode: list(native|cast)
-  enable_interception: bool
   log_level: list(trace|debug|info|warning|error)
