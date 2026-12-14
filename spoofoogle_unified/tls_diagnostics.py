@@ -1,0 +1,120 @@
+"""Read-only, bounded TLS diagnostics for the Spoofoogle HA add-on.
+
+This module never opens private keys, performs network probes, changes TLS
+policy, or starts native interception. It only summarizes existing status,
+worker-report and public certificate metadata.
+"""
+from __future__ import annotations
+
+import json
+import re
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+DATA_ROOT = Path("/data/spoofoogle")
+MAX_JSON_BYTES = 256 * 1024
+REPORT_KEY = re.compile(r"^[a-f0-9]{16}\\.json$")
+
+STATUS_FIELDS = (
+    "state", "updated", "network_changed", "error_type", "speaker_ip",
+    "interface", "host_ip", "listener_port", "enable_native_interception",
+    "confirm_native_interception", "tls_bundle_validated",
+)
+WORKER_FIELDS = (
+    "state", "mode", "started", "finished", "tls_accepted", "s3_tls_accepted",
+    "tls_rejected", "audio_requests", "response_submitted", "last_host",
+    "error_type", "tls_client_hello_observer_enabled",
+)
+
+
+def _read_json(path: Path, root: Path) -> dict[str, Any]:
+    try:
+        if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
+            return {}
+        with path.open("rb") as stream:
+            data = stream.read(MAX_JSON_BYTES + 1)
+        if len(data) > MAX_JSON_BYTES:
+            return {}
+        value = json.loads(data)
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def _allowlisted(value: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
+    result = {}
+    for key in fields:
+        item = value.get(key)
+        if item is None or type(item) in (str, int, float, bool):
+            if isinstance(item, str):
+                item = item[:160]
+            if type(item) is float and (item != item or abs(item) == float("inf")):
+                continue
+            result[key] = item
+    return result
+
+
+def _latest_worker_report(data_root: Path) -> tuple[dict[str, Any], str | None]:
+    folder = data_root / "runtime" / "device_tests"
+    try:
+        candidates = [
+            path for path in folder.iterdir()
+            if REPORT_KEY.fullmatch(path.name) and not path.is_symlink() and path.is_file()
+        ]
+        candidates.sort(key=lambda path: path.stat().st_mtime_ns, reverse=True)
+    except OSError:
+        return {}, None
+    for path in candidates[:32]:
+        value = _read_json(path, data_root)
+        if value:
+            return value, path.stem
+    return {}, None
+
+
+def build_diagnostics(data_root: Path = DATA_ROOT) -> dict[str, Any]:
+    """Build a safe diagnostic snapshot from files already present on disk."""
+    data_root = Path(data_root)
+    app_root = data_root / "app"
+    native = _allowlisted(_read_json(data_root / "native_status.json", data_root), STATUS_FIELDS)
+    worker, worker_key = _latest_worker_report(data_root)
+    worker_summary = _allowlisted(worker, WORKER_FIELDS)
+    evidence = None
+    diagnostic_error = None
+
+    try:
+        app_path = str(app_root)
+        if app_path not in sys.path:
+            sys.path.insert(0, app_path)
+        from tls_diagnostic_evidence import report
+        evidence = report(app_root, worker, time.time())
+    except Exception as error:
+        diagnostic_error = type(error).__name__
+
+    return {
+        "ok": True,
+        "mode": "read-only-tls-diagnostics",
+        "network_changed": False,
+        "native_status": native or {"state": "not_started", "network_changed": False},
+        "worker_report": {
+            "available": bool(worker),
+            "profile_key": worker_key,
+            "summary": worker_summary,
+        },
+        "tls_evidence": evidence,
+        "diagnostics_available": evidence is not None,
+        "diagnostic_error_type": diagnostic_error,
+        "safety": {
+            "private_keys_read": False,
+            "network_probes_run": False,
+            "tls_policy_changed": False,
+            "native_interception_started": False,
+            "device_trust_proven": False,
+        },
+        "notes": [
+            "No worker report means no observed device TLS handshake is available.",
+            "Certificate metadata and protocol overlap do not prove device trust.",
+            "EOF without a peer alert does not prove certificate rejection.",
+        ],
+    }
