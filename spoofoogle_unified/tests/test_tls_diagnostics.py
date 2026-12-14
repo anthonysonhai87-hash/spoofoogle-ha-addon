@@ -27,6 +27,30 @@ class ReadOnlyTLSDiagnosticsTests(unittest.TestCase):
             link.symlink_to(target)
             self.assertEqual(_read_json(link, root), {})
 
+    def test_certificate_inventory_lists_names_without_reading_contents(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp) / "certs"
+            folder.mkdir()
+            (folder / "leaf_chain_new3.pem").write_text("CERTIFICATE CONTENT")
+            (folder / "leaf_googleapis.key.pem").write_text("PRIVATE KEY CONTENT")
+            (folder / "extra.pem").write_text("EXTRA")
+            from tls_diagnostics import certificate_inventory
+            result = certificate_inventory(folder)
+            self.assertTrue(result["directory_exists"])
+            self.assertFalse(result["private_key_contents_read"])
+            self.assertEqual(
+                result["required_files"]["leaf_chain_new3.pem"]["regular_file"], True
+            )
+            self.assertIn("leaf_googleapis.key.pem", [item["name"] for item in result["files"]])
+            self.assertNotIn("PRIVATE KEY CONTENT", json.dumps(result))
+
+    def test_certificate_inventory_reports_missing_directory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            from tls_diagnostics import certificate_inventory
+            result = certificate_inventory(Path(temp) / "missing")
+            self.assertFalse(result["directory_exists"])
+            self.assertFalse(result["required_files"]["leaf_chain_new3.pem"]["present"])
+
     def test_diagnostics_are_read_only_when_native_runtime_is_off(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "spoofoogle"

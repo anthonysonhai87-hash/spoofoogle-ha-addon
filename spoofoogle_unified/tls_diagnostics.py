@@ -79,6 +79,68 @@ def _latest_worker_report(data_root: Path) -> tuple[dict[str, Any], str | None]:
     return {}, None
 
 
+CERT_DIR = Path("/share/spoofoogle/certs")
+REQUIRED_CERT_FILES = ("leaf_chain_new3.pem", "leaf_googleapis.key.pem")
+
+
+def certificate_inventory(certificate_dir: Path = CERT_DIR) -> dict[str, Any]:
+    """Return a bounded inventory of filenames only; never open file contents."""
+    folder = Path(certificate_dir)
+    result: dict[str, Any] = {
+        "ok": True,
+        "mode": "read-only-certificate-inventory",
+        "directory": str(folder),
+        "directory_exists": False,
+        "directory_is_symlink": False,
+        "files": [],
+        "required_files": {},
+        "network_changed": False,
+        "private_key_contents_read": False,
+    }
+    try:
+        if folder.is_symlink():
+            result["directory_is_symlink"] = True
+            result["error"] = "Certificate directory is a symlink; refusing to inspect it."
+            return result
+        if not folder.exists() or not folder.is_dir():
+            result["error"] = "Certificate directory does not exist or is not a directory."
+            for name in REQUIRED_CERT_FILES:
+                result["required_files"][name] = {"present": False, "regular_file": False}
+            return result
+        result["directory_exists"] = True
+        entries = sorted(folder.iterdir(), key=lambda item: item.name)[:100]
+        for item in entries:
+            try:
+                info = item.lstat()
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode):
+                result["files"].append({"name": item.name, "type": "regular_file", "size_bytes": info.st_size})
+            elif stat.S_ISLNK(info.st_mode):
+                result["files"].append({"name": item.name, "type": "symlink"})
+            elif stat.S_ISDIR(info.st_mode):
+                result["files"].append({"name": item.name, "type": "directory"})
+        for name in REQUIRED_CERT_FILES:
+            candidate = folder / name
+            try:
+                info = candidate.lstat()
+                regular = stat.S_ISREG(info.st_mode)
+                result["required_files"][name] = {
+                    "present": True,
+                    "regular_file": regular,
+                    "size_bytes": info.st_size if regular else None,
+                    "non_empty": bool(regular and info.st_size > 0),
+                }
+            except OSError:
+                result["required_files"][name] = {"present": False, "regular_file": False}
+        result["truncated"] = len(list(folder.iterdir())) > 100
+        return result
+    except OSError as error:
+        result["ok"] = False
+        result["error"] = type(error).__name__
+        return result
+
+
 def build_diagnostics(data_root: Path = DATA_ROOT) -> dict[str, Any]:
     """Build a safe diagnostic snapshot from files already present on disk."""
     data_root = Path(data_root)

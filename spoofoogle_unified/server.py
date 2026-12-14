@@ -575,6 +575,12 @@ async def native_diagnostics(_request):
     return web.json_response(build_diagnostics())
 
 
+async def native_cert_files(_request):
+    """List certificate filenames and metadata only; never reads certificate/key contents."""
+    from tls_diagnostics import certificate_inventory
+    return web.json_response(certificate_inventory())
+
+
 def main():
     if not API_KEY:
         raise RuntimeError("Set the add-on API Key in Configuration before starting.")
@@ -585,6 +591,7 @@ def main():
     app.router.add_get("/api/preflight", preflight)
     app.router.add_get("/api/native/status", native_status)
     app.router.add_get("/api/native/diagnostics", native_diagnostics)
+    app.router.add_get("/api/native/cert-files", native_cert_files)
     app.router.add_get("/api/pipelines", pipelines)
     app.router.add_get("/api/media_players", media_players)
     app.router.add_post("/api/assist", assist)
