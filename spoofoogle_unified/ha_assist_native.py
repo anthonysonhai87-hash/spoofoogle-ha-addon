@@ -128,6 +128,11 @@ async def _assist(pcm: bytes, sample_rate: int, conversation_id: str | None):
                         detail = (event_message.get("error") or {}).get("message")
                         raise AssistError(detail or "Assist rejected the voice request")
                     accepted = True
+                    if handler_id is not None and not audio_sent:
+                        for offset in range(0, len(pcm), 64 * 1024):
+                            await ws.send_bytes(bytes([handler_id]) + pcm[offset:offset + 64 * 1024])
+                        await ws.send_bytes(bytes([handler_id]))
+                        audio_sent = True
                     continue
 
                 if event_message.get("type") != "event":
