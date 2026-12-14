@@ -111,7 +111,7 @@ def run_native(options):
             time.sleep(0.25)
         else:
             raise RuntimeError("Native voice listener did not become ready in 75 seconds")
-        network_proc = subprocess.Popen([sys.executable, str(APP_ROOT / "linux_network.py", "--run")],
+        network_proc = subprocess.Popen([sys.executable, str(APP_ROOT / "linux_network.py"), "--run"],
             cwd=str(APP_ROOT), env=env)
         CHILDREN["network"] = network_proc
         time.sleep(2)
