@@ -27,6 +27,6 @@ Native interception uses the upstream scoped nftables rules and ARP forwarder. I
 
 Port 443 on the HAOS host must be free. If it is occupied, native mode refuses to start. On shutdown the forwarder is asked to restore the router ARP mapping and its own nftables table is removed. Keep the existing Spoofoogle Bridge 0.3.1 installed as rollback.
 
-## Current validation boundary
+## Validation boundary
 
-The add-on image includes the pinned upstream runtime, a strict patch that routes native STT/agent/TTS through HA Assist, a bounded PCM/TTS adapter, and CI checks. A successful image build or read-only preflight does not prove that this physical speaker completes wake-word capture and native S3 playback. The hardware release gate remains a real voice turn and a follow-up turn on the target Mini. Do not treat this experimental build as a verified production replacement until those tests pass.
+The image packages the pinned upstream runtime, the HA Assist STT/conversation/TTS adapter, and a supervised native listener/network-forwarder lifecycle. CI checks the adapter, patch anchors and image build. A successful image build or read-only preflight does not prove that this physical speaker completes wake-word capture and native S3 playback. The hardware release gate remains a real voice turn and a follow-up turn on the target Mini. Do not treat this experimental build as a verified production replacement until those tests pass.
