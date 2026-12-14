@@ -20,6 +20,7 @@ WORKDIR /app
 COPY . /app/
 RUN pip install --no-cache-dir -r /opt/spoofoogle/linux/requirements.txt -r /app/requirements.txt \
     && cp /app/ha_assist_native.py /opt/spoofoogle/app/ha_assist_native.py \
+    && python3 /app/patch_network_environment.py /opt/spoofoogle/app/network_environment.py \
     && python3 /app/patch_native_engine.py /opt/spoofoogle/app/native_engine.py /opt/spoofoogle/app/offline_bot.py \
     && python3 -m py_compile /opt/spoofoogle/app/native_engine.py /opt/spoofoogle/app/offline_bot.py /app/entrypoint.py /app/native_runtime.py /app/server.py /app/tls_diagnostics.py
 
