@@ -1,0 +1,43 @@
+name: Spoofoogle Unified validation
+
+on:
+  pull_request:
+    paths:
+      - "spoofoogle_unified/**"
+      - ".github/workflows/spoofoogle-unified.yml"
+  push:
+    branches:
+      - main
+      - unified-preview
+    paths:
+      - "spoofoogle_unified/**"
+      - ".github/workflows/spoofoogle-unified.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate Python syntax
+        run: python3 -m py_compile spoofoogle_unified/server.py
+
+      - name: Validate add-on metadata
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import yaml
+          config = yaml.safe_load(Path("spoofoogle_unified/config.yaml").read_text())
+          assert config["slug"] == "spoofoogle_unified"
+          assert config["version"]
+          assert config["ports"]["8101/tcp"] == 8101
+          assert config["host_network"] is True
+          print("Add-on metadata OK")
+          PY
+
+      - name: Build add-on image
+        run: docker build --pull --tag spoofoogle-unified:ci spoofoogle_unified
