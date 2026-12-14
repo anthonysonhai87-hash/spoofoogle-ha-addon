@@ -48,3 +48,14 @@ Native mode cannot start without the matching owner-provisioned files `leaf_chai
 ## Hybrid operation
 
 For the hybrid client, keep `enable_native_interception: false` and `confirm_native_interception: false`. The API and `/voice` client run independently of native TLS certificates. Do not create placeholder certificate files. Native mode remains experimental and separate from the hybrid path.
+
+## Optional Google Home Mini Cast output (0.2.4)
+
+This is optional speaker output for the Hybrid Assist flow. It does not replace the Mini's native microphone, Hey Google wake word, or native S3 playback. The browser remains the microphone; HA Assist/Agnes generates TTS; when the user checks the Cast option, the add-on asks Home Assistant to play a short-lived audio URL on the configured Cast media_player entity.
+
+Configuration:
+- `cast_entity_id`: the Google Home Mini's Home Assistant entity ID. Use the actual entity shown in Home Assistant.
+- `cast_media_base_url`: an HTTP(S) URL reachable by the speaker on the home LAN. Default: `http://192.168.1.21:8101`.
+- Audio is kept in memory only, served through a random one-time token, and expires after 3 minutes.
+- Leave the Cast checkbox off to keep playback on the iPhone/browser.
+- This is optional Cast output, not native wake-word capture. Keep both native interception switches off.
