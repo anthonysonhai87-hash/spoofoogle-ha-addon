@@ -140,6 +140,7 @@ def patch_offline_bot(source):
         supervisor_ip = socket.gethostbyname('supervisor')
         policy.networks = (*policy.networks, ipaddress.ip_network(supervisor_ip + '/32'))
         policy.local_names.add('supervisor')
+        policy.api_hosts = {'localhost'}
     policy.install()
 """
     return replace_once(source, old, new, "allow only the resolved HA Supervisor endpoint")
