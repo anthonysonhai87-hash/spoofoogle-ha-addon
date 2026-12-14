@@ -24,7 +24,7 @@ There is no Cast playback fallback in the native voice path.
 - Keep the existing pipeline ID: 01krjw3070dz7fhn1dcabwyg85.
 - Keep the Agnes agent ID: conversation.agnes_2_5_pro_alpha_ai_agent.
 - Speaker IP/MAC defaults target the already identified Mini: 192.168.1.13 / BC:DF:58:07:D9:A4.
-- Native interception is off by default. The separate confirm_native_interception switch must also be enabled before the runtime will alter speaker traffic.
+- Native interception is off by default. Both enable_native_interception and confirm_native_interception must be enabled before the runtime is started. If either is off, only the Hybrid Assist API runs.
 - Check GET /api/preflight and GET /api/native/status using the API key before enabling interception.
 
 ## Important network warning
@@ -42,9 +42,7 @@ The image packages the pinned upstream runtime, the HA Assist STT/conversation/T
 
 The pinned upstream listener requires an owner-provisioned certificate chain and matching private key. These files are intentionally not committed to GitHub or embedded in the Docker image.
 
-Create this folder in the Home Assistant shared folder: `/share/spoofoogle/certs/`.
-
-Place `leaf_chain_new3.pem` and `leaf_googleapis.key.pem` there. The add-on mounts `/share` read-only, copies the files into its private data directory at startup, restricts private-key permissions, and validates that the certificate and key load together before any network interception begins. `certificate_dir` must point to a folder inside `/share`. Never paste or commit the private key into GitHub or a chat. Use the matching certificate and key from the existing Spoofoogle installation; do not generate a random replacement.
+Native mode cannot start without the matching owner-provisioned files `leaf_chain_new3.pem` and `leaf_googleapis.key.pem` in `/share/spoofoogle/certs/`. These files are not included in the repository or image. If the matching original pair is unavailable, leave both native switches off. Do not create placeholder files, generate a random key, or enable network interception without a validated matching pair.
 
 
 ## Hybrid operation
