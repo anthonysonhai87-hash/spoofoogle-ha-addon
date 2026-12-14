@@ -1,0 +1,40 @@
+name: "Spoofoogle Unified"
+version: "0.1.0"
+slug: "spoofoogle_unified"
+description: "Spoofoogle native-speaker integration scaffold with Home Assistant Assist bridge. Network interception remains disabled until hardware preflight is verified."
+url: "https://github.com/anthonysonhai87-hash/spoofoogle-ha-addon"
+arch:
+  - amd64
+startup: services
+boot: auto
+init: false
+homeassistant_api: true
+hassio_api: true
+host_network: true
+privileged:
+  - NET_ADMIN
+  - NET_RAW
+ports:
+  8101/tcp: 8101
+ports_description:
+  8101/tcp: "Spoofoogle Unified API"
+options:
+  api_key: ""
+  agent_id: "conversation.agnes_2_5_pro_alpha_ai_agent"
+  pipeline_id: "01krjw3070dz7fhn1dcabwyg85"
+  language: "vi"
+  speaker_ip: "192.168.1.13"
+  speaker_mac: "BC:DF:58:07:D9:A4"
+  output_mode: "native"
+  enable_interception: false
+  log_level: "info"
+schema:
+  api_key: password
+  agent_id: str
+  pipeline_id: str
+  language: str
+  speaker_ip: str
+  speaker_mac: str
+  output_mode: list(native|cast)
+  enable_interception: bool
+  log_level: list(trace|debug|info|warning|error)
