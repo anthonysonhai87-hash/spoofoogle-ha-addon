@@ -27,7 +27,7 @@ jobs:
         run: python3 -m pip install --disable-pip-version-check aiohttp PyYAML
 
       - name: Validate Python syntax
-        run: python3 -m py_compile spoofoogle_unified/server.py spoofoogle_unified/ha_assist_native.py spoofoogle_unified/patch_native_engine.py spoofoogle_unified/entrypoint.py spoofoogle_unified/native_runtime.py
+        run: python3 -m py_compile spoofoogle_unified/server.py spoofoogle_unified/ha_assist_native.py spoofoogle_unified/patch_native_engine.py spoofoogle_unified/entrypoint.py spoofoogle_unified/native_runtime.py spoofoogle_unified/tls_diagnostics.py
 
       - name: Test native HA Assist adapter
         working-directory: spoofoogle_unified
