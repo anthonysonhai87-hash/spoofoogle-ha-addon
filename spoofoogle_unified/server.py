@@ -443,6 +443,49 @@ async def ask(request):
 
 
 
+async def _media_player_context(session):
+    """Build a compact live inventory for Agnes from Home Assistant states."""
+    headers = {"Authorization": f"Bearer {SUPERVISOR_TOKEN}"}
+    async with session.get(f"{HA_URL}/api/states", headers=headers, timeout=15) as response:
+        if response.status != 200:
+            raise RuntimeError(f"Could not read Home Assistant media players (HTTP {response.status})")
+        states = await response.json(content_type=None)
+    players = []
+    for item in states:
+        if not isinstance(item, dict):
+            continue
+        entity_id = str(item.get("entity_id", ""))
+        if not entity_id.startswith("media_player."):
+            continue
+        state = str(item.get("state", "unknown"))
+        if state in ("unavailable", "unknown"):
+            continue
+        attrs = item.get("attributes") or {}
+        name = str(attrs.get("friendly_name") or entity_id)
+        if entity_id == "media_player.nestmini0920":
+            name = "Google Nest Mini"
+        players.append({"name": name, "entity_id": entity_id, "state": state})
+    players.sort(key=lambda item: (item["name"].casefold(), item["entity_id"]))
+    return players
+
+
+def _asks_about_devices(text):
+    value = str(text or "").casefold()
+    keywords = ("loa", "thiết bị", "thiet bi", "google nest", "google home",
+                "nest mini", "media_player", "máy phát", "may phat")
+    return any(keyword in value for keyword in keywords)
+
+
+def _append_device_context(user_text, players):
+    lines = [
+        "DỮ LIỆU THIẾT BỊ MEDIA PLAYER TRỰC TIẾP TỪ HOME ASSISTANT (dùng dữ liệu này khi trả lời câu hỏi về loa/trình phát; không được nói không tìm thấy thiết bị nếu thiết bị có trong danh sách):"
+    ]
+    for item in players:
+        lines.append(f'- {item["name"]} | entity_id={item["entity_id"]} | state={item["state"]}')
+    lines.append("Câu hỏi của người dùng: " + user_text)
+    return "\\n".join(lines)
+
+
 async def speak(request):
     """Send an Agnes text turn to a selected Cast player using Home Assistant TTS."""
     if not SUPERVISOR_TOKEN:
@@ -477,6 +520,11 @@ async def speak(request):
     headers = {"Authorization": f"Bearer {SUPERVISOR_TOKEN}", "Content-Type": "application/json"}
     try:
         async with ClientSession() as session:
+            device_context_used = False
+            if _asks_about_devices(user_text):
+                players = await _media_player_context(session)
+                conversation_input["text"] = _append_device_context(user_text, players)
+                device_context_used = True
             async with session.post(f"{HA_URL}/api/conversation/process", json=conversation_input,
                                     headers=headers, timeout=90) as response:
                 body = await response.json(content_type=None)
@@ -518,6 +566,7 @@ async def speak(request):
                                   "tts_service_called": True,
                                   "tts_service_status": service_status,
                                   "tts_service_response_present": service_response_present,
+                                  "device_context_used": device_context_used if "device_context_used" in locals() else False,
                                   "playback_confirmed": False})
     except (ClientError, TimeoutError, ValueError) as err:
         _LOGGER.exception("Agnes-to-Cast speech request failed")
