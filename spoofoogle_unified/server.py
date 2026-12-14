@@ -31,7 +31,7 @@ _LOGGER = logging.getLogger("spoofoogle_ha")
 
 @web.middleware
 async def api_auth(request, handler):
-    if request.path in ("/health", "/voice"):
+    if request.path in ("/health", "/voice") or request.path.startswith("/api/audio/"):
         return await handler(request)
     supplied = request.headers.get("X-API-Key", "")
     if not API_KEY or not hmac.compare_digest(supplied, API_KEY):
