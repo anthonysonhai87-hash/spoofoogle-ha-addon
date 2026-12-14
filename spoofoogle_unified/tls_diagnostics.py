@@ -15,7 +15,7 @@ from typing import Any
 
 DATA_ROOT = Path("/data/spoofoogle")
 MAX_JSON_BYTES = 256 * 1024
-REPORT_KEY = re.compile(r"^[a-f0-9]{16}\\.json$")
+REPORT_KEY = re.compile(r"^[a-f0-9]{16}\.json$")
 
 STATUS_FIELDS = (
     "state", "updated", "network_changed", "error_type", "speaker_ip",
