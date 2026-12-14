@@ -29,6 +29,8 @@ def main():
         "ADDON_LOG_LEVEL": str(options.get("log_level", "info")),
         "SPOOFOOGLE_SPEAKER_IP": str(options.get("speaker_ip", "")),
         "SPOOFOOGLE_SPEAKER_MAC": str(options.get("speaker_mac", "")),
+        "ADDON_CAST_ENTITY_ID": str(options.get("cast_entity_id", "")),
+        "ADDON_CAST_MEDIA_BASE_URL": str(options.get("cast_media_base_url", "http://192.168.1.21:8101")),
     })
     signal.signal(signal.SIGTERM, stop_handler)
     signal.signal(signal.SIGINT, stop_handler)
