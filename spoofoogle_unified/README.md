@@ -1,18 +1,32 @@
-# Spoofoogle Unified 0.1.1
+# Spoofoogle Unified 0.2.0
 
-This release adds a **read-only hardware/container preflight** to the isolated HAOS add-on.
+A single Home Assistant add-on that packages the pinned Spoofoogle native voice transport and routes captured speech through the existing Home Assistant Assist pipeline.
 
-Included:
-- Existing tested Home Assistant Assist bridge API on port 8101.
-- Agnes conversation agent and configured Assist pipeline defaults.
-- Single-speaker identity pinned to Google Home Mini Gen 1 at `192.168.1.13`.
-- `GET /api/preflight` checks Linux runtime, effective `CAP_NET_ADMIN`/`CAP_NET_RAW`, route, nftables availability, neighbor MAC, Cast TCP ports and the read-only Eureka endpoint.
-- Existing `spoofoogle_ha` 0.3.1 remains untouched.
+## Voice path
 
-Safety:
-- Preflight is read-only. It does not change ARP, routes, nftables, DNS, firewall or speaker settings.
-- No Cast output path is offered.
-- Native microphone interception and native S3 playback are **not yet integrated**. A successful preflight is not proof that the microphone or native audio channel works.
-- No firmware update, factory reset or Internet blocking is performed.
+1. Google Home Mini Gen 1 keeps its original firmware and local wake-word behavior.
+2. The pinned Spoofoogle native S3 listener receives the speaker voice request.
+3. Captured audio is submitted to the configured Home Assistant Assist pipeline.
+4. The pipeline is expected to use Google Cloud STT (vi-VN), the Agnes conversation agent, and Wyoming TTS voice Mai Chi.
+5. The returned TTS audio is normalized to 24 kHz mono WAV and encoded by the upstream native S3 sender back to the same Mini.
 
-Call `GET http://HA_IP:8101/api/preflight` with the configured `X-API-Key` header. Keep the existing Bridge 0.3.1 installed as rollback. This release is a diagnostic step, not a working replacement for Google Assistant.
+There is no Cast playback fallback in the native voice path.
+
+## Install configuration
+
+- Set a strong api_key.
+- Keep the existing pipeline ID: 01krjw3070dz7fhn1dcabwyg85.
+- Keep the Agnes agent ID: conversation.agnes_2_5_pro_alpha_ai_agent.
+- Speaker IP/MAC defaults target the already identified Mini: 192.168.1.13 / BC:DF:58:07:D9:A4.
+- Native interception is off by default. The separate confirm_native_interception switch must also be enabled before the runtime will alter speaker traffic.
+- Check GET /api/preflight and GET /api/native/status using the API key before enabling interception.
+
+## Important network warning
+
+Native interception uses the upstream scoped nftables rules and ARP forwarder. It redirects the configured speaker IPv4 HTTP/HTTPS voice traffic and blocks its forwarded IPv4 WAN traffic while active. The upstream forwarder does not isolate IPv6. This is experimental and may affect Google Home cloud functions while enabled. The add-on does not modify firmware, reset the speaker, flush the host firewall, or change unrelated nftables tables.
+
+Port 443 on the HAOS host must be free. If it is occupied, native mode refuses to start. On shutdown the forwarder is asked to restore the router ARP mapping and its own nftables table is removed. Keep the existing Spoofoogle Bridge 0.3.1 installed as rollback.
+
+## Current validation boundary
+
+The add-on image includes the pinned upstream runtime, a strict patch that routes native STT/agent/TTS through HA Assist, a bounded PCM/TTS adapter, and CI checks. A successful image build or read-only preflight does not prove that this physical speaker completes wake-word capture and native S3 playback. The hardware release gate remains a real voice turn and a follow-up turn on the target Mini. Do not treat this experimental build as a verified production replacement until those tests pass.
