@@ -127,7 +127,7 @@ def patch(source):
     if source.count(stop_call) != 1:
         raise SystemExit(f"Cannot patch stop comparison: expected one call, found {source.count(stop_call)}")
     source = source.replace(stop_call,
-        "if not self.ha_assist_mode:\\n                        " + stop_call, 1)
+        "if not self.ha_assist_mode:\n                        " + stop_call, 1)
     return source
 
 def patch_offline_bot(source):
