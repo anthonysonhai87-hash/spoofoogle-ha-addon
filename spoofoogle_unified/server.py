@@ -75,7 +75,7 @@ async def health(_request):
     return web.json_response({
         "ok": ha_connected and bool(DEFAULT_AGENT_ID),
         "service": "spoofoogle-unified",
-        "mode": "ha-assist-bridge-preview",
+        "mode": "ha-assist-bridge-preflight",
         "ha_connected": ha_connected,
         "ha_status": ha_status,
         "agent_configured": bool(DEFAULT_AGENT_ID),
@@ -334,11 +334,157 @@ async def ask(request):
     })
 
 
+
+async def preflight(_request):
+    """Read-only hardware and container preflight. Never changes routes, ARP or firewall."""
+    import json
+    import socket
+    import subprocess
+    import ipaddress
+
+    target_ip = os.environ.get("SPOOFOOGLE_SPEAKER_IP", "").strip()
+    target_mac = os.environ.get("SPOOFOOGLE_SPEAKER_MAC", "").strip().lower()
+    result = {
+        "ok": False,
+        "mode": "read-only-preflight",
+        "network_changed": False,
+        "speaker": {"ip": target_ip or None, "mac_expected": target_mac or None},
+        "checks": {},
+        "warnings": [],
+    }
+
+    try:
+        ipaddress.ip_address(target_ip)
+    except ValueError:
+        result["warnings"].append("Invalid speaker_ip configuration")
+        return web.json_response(result, status=400)
+
+    if os.name != "posix":
+        result["checks"]["linux"] = False
+        result["warnings"].append("Native interception requires Linux")
+        return web.json_response(result)
+
+    result["checks"]["linux"] = True
+    try:
+        status = {}
+        with open("/proc/self/status", encoding="ascii") as handle:
+            for line in handle:
+                if line.startswith("CapEff:"):
+                    status["CapEff"] = int(line.split()[1], 16)
+                    break
+        effective = status.get("CapEff", 0)
+        result["checks"]["cap_net_admin"] = bool(effective & (1 << 12))
+        result["checks"]["cap_net_raw"] = bool(effective & (1 << 13))
+    except (OSError, ValueError, IndexError):
+        result["checks"]["cap_net_admin"] = False
+        result["checks"]["cap_net_raw"] = False
+
+    def command(args):
+        try:
+            return subprocess.run(args, capture_output=True, text=True,
+                                  timeout=3, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+
+    route = command(["ip", "-j", "route", "get", target_ip])
+    route_data = []
+    if route and route.returncode == 0:
+        try:
+            route_data = json.loads(route.stdout)
+        except ValueError:
+            pass
+    if route_data:
+        result["checks"]["route_to_speaker"] = True
+        result["network"] = {
+            "interface": route_data[0].get("dev"),
+            "source_ip": route_data[0].get("prefsrc") or route_data[0].get("src"),
+            "gateway": route_data[0].get("gateway"),
+        }
+    else:
+        result["checks"]["route_to_speaker"] = False
+        result["warnings"].append("No route to configured speaker IP")
+
+    nft = command(["nft", "--version"])
+    result["checks"]["nftables_available"] = bool(nft and nft.returncode == 0)
+
+    neighbor = command(["ip", "-j", "neigh", "show", "to", target_ip])
+    actual_mac = None
+    if neighbor and neighbor.returncode == 0:
+        try:
+            entries = json.loads(neighbor.stdout)
+            if entries:
+                actual_mac = str(entries[0].get("lladdr", "")).lower() or None
+        except ValueError:
+            pass
+    result["speaker"]["mac_seen"] = actual_mac
+    result["checks"]["speaker_mac_matches"] = (
+        actual_mac == target_mac if actual_mac and target_mac else None
+    )
+
+    ports = {}
+    for port in (8008, 8009, 8443, 443, 5555):
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.settimeout(1.5)
+        try:
+            sock.connect((target_ip, port))
+            ports[str(port)] = True
+        except OSError:
+            ports[str(port)] = False
+        finally:
+            sock.close()
+    result["speaker"]["tcp_ports"] = ports
+
+    eureka = {"reachable": False}
+    try:
+        timeout = __import__("aiohttp").ClientTimeout(total=4)
+        async with ClientSession(timeout=timeout) as session:
+            async with session.get(f"http://{target_ip}:8008/setup/eureka_info") as response:
+                eureka["http_status"] = response.status
+                if response.status == 200:
+                    data = await response.json(content_type=None)
+                    eureka["reachable"] = True
+                    eureka["connected"] = data.get("connected")
+                    eureka["reported_ip"] = data.get("ip_address")
+                    eureka["reported_mac"] = str(data.get("mac_address", "")).lower()
+                    eureka["cast_build_revision"] = data.get("cast_build_revision")
+                    result["checks"]["eureka_mac_matches"] = (
+                        eureka["reported_mac"] == target_mac if target_mac else None
+                    )
+    except (ClientError, TimeoutError, ValueError):
+        pass
+    result["speaker"]["eureka"] = eureka
+
+    required = (
+        result["checks"].get("linux") is True
+        and result["checks"].get("cap_net_admin") is True
+        and result["checks"].get("cap_net_raw") is True
+        and result["checks"].get("route_to_speaker") is True
+        and result["checks"].get("nftables_available") is True
+        and eureka.get("reachable") is True
+        and eureka.get("reported_mac") == target_mac
+    )
+    result["ok"] = bool(required)
+    if not result["checks"].get("cap_net_admin"):
+        result["warnings"].append("Container lacks CAP_NET_ADMIN")
+    if not result["checks"].get("cap_net_raw"):
+        result["warnings"].append("Container lacks CAP_NET_RAW")
+    if result["checks"].get("speaker_mac_matches") is False:
+        result["warnings"].append("Neighbor MAC differs from configured speaker MAC")
+    if eureka.get("reported_mac") and eureka.get("reported_mac") != target_mac:
+        result["warnings"].append("Eureka MAC differs from configured speaker MAC")
+    result["warnings"].append(
+        "Preflight does not validate TLS interception, microphone capture or native S3 playback."
+    )
+    return web.json_response(result)
+
+
+
 def main():
     if not API_KEY:
         raise RuntimeError("Set the add-on API Key in Configuration before starting.")
     app = web.Application(client_max_size=20 * 1024 * 1024, middlewares=[api_auth])
     app.router.add_get("/health", health)
+    app.router.add_get("/api/preflight", preflight)
     app.router.add_get("/api/pipelines", pipelines)
     app.router.add_post("/api/assist", assist)
     app.router.add_post("/api/ask", ask)
