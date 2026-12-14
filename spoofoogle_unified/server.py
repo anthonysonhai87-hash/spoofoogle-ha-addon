@@ -84,14 +84,13 @@ async def _cast_audio_to_speaker(session, audio, mime_type, entity_id):
     if not target_entity:
         return {"requested": True, "command_sent": False, "error": "Set cast_entity_id in add-on Configuration."}
     if not CAST_MEDIA_BASE_URL.startswith(("http://", "https://")):
-        return {"requested": True, "played": False, "error": "cast_media_base_url must start with http:// or https://"}
+        return {"requested": True, "command_sent": False, "error": "cast_media_base_url must start with http:// or https://"}
     now = time.time()
     for key in [key for key, value in _AUDIO_CACHE.items() if value["expires_at"] < now]:
         _AUDIO_CACHE.pop(key, None)
     token = secrets.token_urlsafe(24)
     _AUDIO_CACHE[token] = {"audio": audio, "mime_type": mime_type, "expires_at": now + 180}
     media_url = f"{CAST_MEDIA_BASE_URL}/api/audio/{token}"
-    content_type = {"audio/mp3": "audio/mpeg", "audio/x-wav": "audio/wav"}.get(mime_type, mime_type)
     headers = {"Authorization": f"Bearer {SUPERVISOR_TOKEN}", "Content-Type": "application/json"}
     try:
         async with session.post(f"{HA_URL}/api/services/media_player/play_media", headers=headers,
