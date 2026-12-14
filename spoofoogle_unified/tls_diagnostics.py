@@ -7,7 +7,9 @@ worker-report and public certificate metadata.
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
 import sys
 import time
 from pathlib import Path
@@ -33,7 +35,11 @@ def _read_json(path: Path, root: Path) -> dict[str, Any]:
     try:
         if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()):
             return {}
-        with path.open("rb") as stream:
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(descriptor, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_JSON_BYTES:
+                return {}
             data = stream.read(MAX_JSON_BYTES + 1)
         if len(data) > MAX_JSON_BYTES:
             return {}
