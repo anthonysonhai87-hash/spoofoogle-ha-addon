@@ -106,6 +106,44 @@ async def _cast_audio_to_speaker(session, audio, mime_type, entity_id):
         return {"requested": True, "played": False, "error": str(err)}
     return {"requested": True, "command_sent": True, "entity_id": target_entity, "media_url_expires_in": 180}
 
+async def set_nestmini_alias(request):
+    """Set a stable, human-readable Home Assistant entity name for the known Nest Mini."""
+    if not SUPERVISOR_TOKEN:
+        return web.json_response({"ok": False, "error": "Supervisor token is unavailable"}, status=503)
+    try:
+        payload = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "Request body must be valid JSON"}, status=400)
+    entity_id = str((payload or {}).get("entity_id", "")).strip() if isinstance(payload, dict) else ""
+    if entity_id != "media_player.nestmini0920":
+        return web.json_response({"ok": False, "error": "Only media_player.nestmini0920 is allowed"}, status=400)
+    try:
+        async with ClientSession() as session:
+            ws = await _ha_websocket(session)
+            try:
+                await ws.send_json({
+                    "id": 77,
+                    "type": "config/entity_registry/update",
+                    "entity_id": entity_id,
+                    "name": "Google Nest Mini",
+                })
+                result = await ws.receive_json(timeout=15)
+                if result.get("id") != 77 or not result.get("success"):
+                    details = result.get("error", {}).get("message", "Home Assistant rejected entity rename")
+                    return web.json_response({"ok": False, "error": details}, status=502)
+            finally:
+                await ws.close()
+        return web.json_response({
+            "ok": True,
+            "entity_id": entity_id,
+            "new_name": "Google Nest Mini",
+            "note": "Entity ID is unchanged; Home Assistant display name was updated.",
+        })
+    except (ClientError, TimeoutError, RuntimeError, ValueError) as err:
+        _LOGGER.exception("Could not update Google Nest Mini entity name")
+        return web.json_response({"ok": False, "error": str(err)}, status=502)
+
+
 async def media_players(_request):
     if not SUPERVISOR_TOKEN:
         return web.json_response({"ok": False, "error": "Supervisor token is unavailable"}, status=503)
@@ -676,6 +714,7 @@ def main():
     app.router.add_get("/api/native/cert-files", native_cert_files)
     app.router.add_get("/api/pipelines", pipelines)
     app.router.add_get("/api/media_players", media_players)
+    app.router.add_post("/api/device-alias", set_nestmini_alias)
     app.router.add_post("/api/assist", assist)
     app.router.add_post("/api/ask", ask)
     app.router.add_post("/api/speak", speak)
